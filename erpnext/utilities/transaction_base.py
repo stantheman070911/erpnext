@@ -465,8 +465,6 @@ class TransactionBase(StatusUpdater):
 		# a row without a price keeps its rate, as in the form
 		if get_effective_base_rate(item_obj, item_obj.price_list_rate):
 			self.set_item_rate_and_discounts(item_obj, item_details)
-		if self.get("is_internal_customer") or self.get("is_internal_supplier"):
-			self.handle_internal_parties(item_obj, item_details)
 		self.conversion_factor(item_obj, item_details)
 
 	def refresh_item_details(
