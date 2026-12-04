@@ -1,0 +1,8 @@
+app_name = "erpnext_tw"
+app_title = "ERPNext TW"
+app_publisher = "ERPNext TW"
+app_description = "Taiwan localization, compliance, and AI extensions for ERPNext"
+app_email = "dev@erpnext-tw.local"
+app_license = "MIT"
+
+required_apps = ["erpnext"]

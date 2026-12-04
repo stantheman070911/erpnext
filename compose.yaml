@@ -1,0 +1,65 @@
+services:
+  db:
+    image: docker.io/mariadb:11.8
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --innodb-snapshot-isolation=OFF
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-admin}
+      MARIADB_AUTO_UPGRADE: "1"
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      start_period: 5s
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis-cache:
+    image: docker.io/redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  redis-queue:
+    image: docker.io/redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  app:
+    image: docker.io/frappe/erpnext:${ERPNEXT_VERSION:-version-16}
+    working_dir: /home/frappe/frappe-bench
+    entrypoint: ["bash", "/home/frappe/frappe-bench/apps/erpnext_tw/docker/dev-entrypoint.sh"]
+    environment:
+      SITE_NAME: ${SITE_NAME:-dev.localhost}
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+      REDIS_CACHE: redis://redis-cache:6379
+      REDIS_QUEUE: redis://redis-queue:6379
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    volumes:
+      - .:/home/frappe/frappe-bench/apps/erpnext_tw
+      - /home/frappe/frappe-bench/apps/erpnext_tw/_upstream
+      - sites:/home/frappe/frappe-bench/sites
+    depends_on:
+      db:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+      redis-queue:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  sites:
