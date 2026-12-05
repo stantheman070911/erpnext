@@ -45,7 +45,7 @@
 
 ### 0.4 開發環境前置
 - `compose.yaml` 目前只執行 `bench serve`，需加入 background worker、scheduler 與 socketio。`frappe.enqueue`、LINE Webhook 處理與電子發票上傳重試皆依賴這些服務。
-- `docker/dev-entrypoint.sh` 需編譯翻譯檔（`bench compile-po-to-mo --app erpnext_tw` 或 `bench build`）；`.po` 編譯成 `.mo` 後才生效（§3.2）。
+- `docker/dev-entrypoint.sh` 每次啟動執行 `bench compile-po-to-mo`，編譯全部 app 的翻譯檔（未變更者略過，首次約 12 秒）。`sites` volume 不含已編譯的 `.mo`：只編譯 `erpnext_tw` 時，Frappe 與 ERPNext 介面全為英文；`.po` 編譯成 `.mo` 後才生效（§3.2）。
 - 新站台的 `enable_mcp` 預設為 1。MCP 以使用者完整權限開放 delete、update、submit／cancel 等方法，本產品不使用此介面，`after_install` 將 `enable_mcp` 設為 0。
 
 ---
@@ -97,7 +97,7 @@
 
 ### 3.1 模組精簡
 - **核心模組**：Setup、Accounts、Selling、Buying、Stock，加上 `erpnext_tw` 合規模組。
-- **隱藏模組**：Quality Management、Maintenance、Telephony、EDI、Portal、Manufacturing、Subcontracting、Projects、Support、CRM 等，以 Module Profile、Block Module 與 Workspace 隱藏。
+- **隱藏模組**：未設定時，僅具銷售、庫存、會計、採購角色的使用者可見 23 個模組（含 Manufacturing、CRM、Projects 與 Frappe 的 Build、Studio、Website）。`after_install` 建立 Module Profile「核心模組」，封鎖核心模組與 `ERPNext TW` 以外的全部模組；`User` 的 `before_insert` hook 將其套用於新使用者，具 System Manager 角色者除外（建立使用者、執行 Data Import 需要其他模組）。封鎖模組只隱藏導覽，不改變單據權限。
 - **國別模組**（`australia`、`italy`、`south_africa`、`turkey`、`united_arab_emirates`、`united_states`）僅在公司國別相符時生效，維持原狀。
 
 ### 3.2 語言與台灣用語
@@ -118,6 +118,7 @@
 | Delivery Note | 銷售出庫 | 出貨單 |
 | Stock Entry | 物料移動 | 庫存異動 |
 | Write Off | 內部銷帳 | 沖銷 |
+| Kg | 千克 | 公斤 |
 
 - **保留現譯**：`Check`（勾選，核取方塊欄位類型）；`Cheque`（支票，非美國站台的付款方式）；`Wire Transfer`（電匯，台灣銀行常用語）。
 - **一詞多譯**（如 `Margin`）：以 `Property Setter` 修改特定欄位標籤。
@@ -125,10 +126,10 @@
 **做法**
 1. 覆寫寫在 `erpnext_tw/locale/zh_TW.po`。Frappe 先載入 `zh` 再載入 `zh-TW`，各自依 app 安裝順序合併，後安裝的 app 優先。覆寫檔編譯為 `sites/assets/locale/zh_TW/LC_MESSAGES/erpnext_tw.mo` 後生效（§0.4）。
 2. 範圍限內勤使用的核心畫面：(a) 上表術語；(b) 這些畫面中含簡體字與未翻譯的字串，人工校對後寫入。
-3. 測試：覆寫檔每個 `msgid` 須存在於上游（上游改字串後，覆寫會靜默失效）；譯文不含簡體字。
+3. 測試（`erpnext_tw/tests/test_locale.py`）：覆寫檔每個 `msgid` 須存在於上游 `main.pot`（上游改字串後，覆寫會靜默失效）；譯文不含簡體字。
 
 ### 3.3 會計科目、稅務、幣別與格式
-- **會計科目表**：與首位合作記帳士確認科目與代碼，確保總帳匯出可匯入事務所軟體；以原生 Chart of Accounts Importer 匯入（自訂 app 無法加入設定精靈的科目表清單）。上游 `tw_chart_of_accounts.json` 不可直接使用：預設應收為 1132 應收票據貼現、預設應付為 2333 長期應付租賃負債，且無預設收入科目；進項稅額 1281、銷項稅額 2281 未設為 `Tax`。
+- **會計科目表**：與首位合作記帳士確認科目與代碼，確保總帳匯出可匯入事務所軟體；以原生 Chart of Accounts Importer 匯入（自訂 app 無法加入設定精靈的科目表清單）。上游 `tw_chart_of_accounts.json` 不可直接使用：預設應收為 1132 應收票據貼現、預設應付為 2333 長期應付租賃負債，且無預設收入科目；存貨群組下只有 1229 備抵存貨跌價損失，無可用的存貨科目；進項稅額 1281、銷項稅額 2281 未設為 `Tax`。
 - **營業稅科目與範本**：銷項稅額 2281、進項稅額 1281 分設科目。範本：
   - 銷項：應稅 5%（Sales Taxes and Charges Template「營業稅 5%」，2281，預設）、免稅（Item Tax Template「免稅」）。種子客戶無外銷，不設零稅率。
   - 進項：可扣抵 5%（Purchase Taxes and Charges Template「營業稅 5%」，1281，預設）。不可扣抵進項以含稅金額登錄、不套用範本，存貨品項的稅額因此併入成本。
@@ -210,7 +211,7 @@
 ### 3.6 進銷存、收款、遷移與資料保存
 - **銷貨單據鏈**：訂單 → 出貨 → 發票 → 收款，原生支援分批出貨。每張出貨單於出貨當日開立發票（§3.4）。待辦清單使用 §0.2 的原生報表。
 - **秤重出貨**：生鮮品項依實重出貨。內勤依實重修改出貨單數量後提交，發票依實重開立；實重超過訂單量時適用 §0.2 容許公差。
-- **台斤**：以 UOM Conversion 設定台斤（1 台斤 = 0.6 公斤）與箱、包等單位換算；LINE 叫貨依此換算（§2.4）。
+- **台斤**：`setup_wizard_complete` hook 建立 UOM「台斤」與 UOM Conversion Factor（台斤 → Kg，0.6）；Kg 與 Mass 類別由設定精靈建立，因此不在 `after_install` 建立。庫存單位為 Kg 的品項加入台斤單位時，自動帶入換算係數 0.6；出貨 10 台斤扣庫存 6 公斤。箱、包等換算依品項設定於 Item 的單位表。LINE 叫貨依此換算（§2.4）。
 - **每日時價**：以原生 Item Price 維護。
 - **收款**：原生 Accounts Receivable 帳齡、Process Statement Of Accounts 月結對帳單、Payment Entry。
 - **採購**：三單比對、小公司簡化版「進貨對發票」、預付款扣抵（原生）。廠商匯款帳號異動以 Notification（Value Change）提醒。

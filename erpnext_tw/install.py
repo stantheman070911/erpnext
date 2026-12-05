@@ -4,6 +4,8 @@ from frappe.translate import set_default_language
 
 # 營業稅法第 14 條 rounds half up; upstream defaults to Banker's Rounding (TAIWAN_ERP_SPEC.md §3.3).
 COMMERCIAL_ROUNDING = "Commercial Rounding"
+# Module Profile for everyone but System Managers (TAIWAN_ERP_SPEC.md §3.1).
+CORE_MODULES = "核心模組"
 
 
 def after_install():
@@ -33,10 +35,42 @@ def after_install():
 	accounts_settings.add_taxes_from_item_tax_template = 0
 	accounts_settings.save()
 
+	# Without it a clerk's desk lists 23 modules, Manufacturing, CRM and Frappe's Build among them.
+	keep = {"Accounts", "Buying", "Selling", "Stock", "Setup", "ERPNext TW"}
+	if not frappe.db.exists("Module Profile", CORE_MODULES):
+		frappe.get_doc(
+			{
+				"doctype": "Module Profile",
+				"module_profile_name": CORE_MODULES,
+				"block_modules": [
+					{"module": m} for m in frappe.get_all("Module Def", pluck="name") if m not in keep
+				],
+			}
+		).insert()
+
+
+def set_module_profile(doc, method=None):
+	# System Managers keep every module: they create users and run Data Import.
+	if not doc.module_profile and "System Manager" not in {r.role for r in doc.roles}:
+		doc.module_profile = CORE_MODULES
+
 
 def after_setup_wizard(args):
 	# The setup wizard writes Banker's Rounding into System Settings.
 	frappe.db.set_single_value("System Settings", "rounding_method", COMMERCIAL_ROUNDING)
+
+	# 1 台斤 = 0.6 公斤 (TAIWAN_ERP_SPEC.md §3.6). The wizard installs Kg and the Mass category.
+	if not frappe.db.exists("UOM", "台斤"):
+		frappe.get_doc({"doctype": "UOM", "uom_name": "台斤", "category": "Mass"}).insert()
+		frappe.get_doc(
+			{
+				"doctype": "UOM Conversion Factor",
+				"category": "Mass",
+				"from_uom": "台斤",
+				"to_uom": "Kg",
+				"value": 0.6,
+			}
+		).insert()
 
 
 def setup_company(company):

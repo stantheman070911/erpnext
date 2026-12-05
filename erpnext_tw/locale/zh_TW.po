@@ -1,0 +1,38 @@
+# Taiwan terms that replace upstream zh_TW translations (TAIWAN_ERP_SPEC.md §3.2).
+# Every msgid must exist upstream; erpnext_tw/tests/test_locale.py checks this.
+msgid ""
+msgstr ""
+"Language: zh_TW\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Item"
+msgstr "品項"
+
+msgid "Item Code"
+msgstr "品號"
+
+msgid "Item Name"
+msgstr "品名"
+
+msgid "Projects"
+msgstr "專案"
+
+msgid "Journal Entry"
+msgstr "傳票"
+
+msgid "Purchase Invoice"
+msgstr "進項發票"
+
+msgid "Delivery Note"
+msgstr "出貨單"
+
+msgid "Stock Entry"
+msgstr "庫存異動"
+
+msgid "Write Off"
+msgstr "沖銷"
+
+msgid "Kg"
+msgstr "公斤"

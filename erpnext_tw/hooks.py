@@ -9,3 +9,5 @@ required_apps = ["erpnext"]
 
 after_install = "erpnext_tw.install.after_install"
 setup_wizard_complete = "erpnext_tw.install.after_setup_wizard"
+
+doc_events = {"User": {"before_insert": "erpnext_tw.install.set_module_profile"}}

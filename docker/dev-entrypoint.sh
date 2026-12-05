@@ -65,8 +65,9 @@ if [ ! -f "$BENCH_DIR/sites/$SITE_NAME/site_config.json" ]; then
     --set-default
 fi
 
-# 5. Compile erpnext_tw .po to .mo (no-op until erpnext_tw/locale exists)
-bench compile-po-to-mo --app "$APP_NAME"
+# 5. Compile .po to .mo for every app: the sites volume holds no compiled translations,
+#    so without this the desk shows English. Unchanged files are skipped.
+bench compile-po-to-mo
 
 # 6. Start live-reloading Frappe dev server
 exec bench --site "$SITE_NAME" serve --port 8000
