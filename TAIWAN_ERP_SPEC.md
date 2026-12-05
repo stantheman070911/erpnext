@@ -378,3 +378,71 @@
 - 營業人買受人之電子發票作廢的時間限制。
 - 商業會計處理準則修正後，是否有新於 112 年版的《商業會計項目表》。
 - LINE reply 訊息在台灣方案是否計入訊息量。
+
+---
+
+## 待審：使用者抱怨與競品研究（To Be Reviewed）
+
+> 以下為 PTT、Mobile01、Dcard、Threads、iThome 與廠商部落格的研究結果，尚未經產品負責人審查，**不屬於本規格的有效內容**。採納之項目再寫入正文。來源中的數字多為廠商自述，引用前須查證。
+
+### 一、§5 尚未涵蓋的抱怨
+
+**導入後的服務**
+- **維護約中斷後的高價計費**：使用鼎新 20 年的公司停止續約後，提問以每小時 4,800 元起算、最低一小時，帳單一次寄到（[Threads，2025](https://www.threads.com/@digi_lost/post/DOoKGKLiTTU)）。
+- **隱藏的維護條款**：另一家廠商以「牌價」而非實際成交價的 20% 計算年維護費，每年接近購置成本的一半（[PTT MIS](https://www.ptt.cc/bbs/MIS/M.1547603533.A.9DB.html)）。
+- **每個問題都變成付費客製**：上線後顧問對每個問題都開客製案，光規格就花了一個半月（[PTT MIS](https://www.ptt.cc/bbs/MIS/M.1401442345.A.7F1.html)）。
+
+**導入失敗的原因在人，不在軟體**
+- 需求向老闆蒐集，而非倉管人員；員工默默回到 Excel。某食品經銷商的倉儲模組上線後「幾乎沒在用」（[foreverwebs](https://foreverwebs.com/blog/erp-implementation-failure-reasons-2026)）。
+- 顧問按時計費，沒結論的會議也要付錢；有買方開始限制顧問到場次數（[Mobile01](https://www.mobile01.com/topicdetail.php?f=651&t=5680014)）。
+
+**離開舊系統同樣痛苦**
+- 文中轉鼎新：「能把基本資料轉過來就已經萬幸」（[SoftPick](https://softpick.com.tw/product/winton-acc)）。難處在欄位對照，不在匯出。
+
+**人工打單是可量測的錯誤來源**
+- 某蔬菜批發商：新進打單人員初期錯誤率約 20%，一個月後約 12%，三個月後約 8%（[OrderUp](https://www.orderupb2b.com/post/handwritten-order-to-online-order)）。
+- LINE 群組訂單經多則訊息修改（「追加一箱」「改成兩箱」「今天不要番茄」），不清楚哪一版才是最終訂單（[OrderFlow Pro](https://line.m2buy.com/blog/goodbye-excel-food-wholesale/)）。
+- 配送路線只存在資深司機腦中，司機請假就亂；月底收款要拿 LINE 對話與出貨單交叉核對（[actgsys](https://actgsys.com/zh/blog/food-wholesale-erp-line-ordering-2026)）。
+
+**輕量工具有天花板**
+- Ragic 長到 80 張表單仍做不到客戶分級定價，報表與手機版弱（[foreverwebs](https://foreverwebs.com/blog/ragic-review-when-to-switch-custom-system)、[Lark TW](https://lark.irent.com.tw/insights/ragic-review/)）。
+- ECOUNT 無法客製（「要問韓國工程師，結果是不能修改」），且沒有 401 申報（[SoftPick](https://softpick.com.tw/product/ecount)）。
+
+**記帳士端**
+- 向客戶催收憑證是每月第一個瓶頸，並拖延之後所有工作。有廠商稱經手 30–40 家客戶者每月耗時 4–6 小時（[agentai.tw](https://agentai.tw/workflows/bookkeeping-voucher-collection-flow/)）。
+
+### 二、影響定位的發現
+**「AI ＋ LINE」在 2026 年已不是差異化。** 每一項差異化都已有單點產品：
+- **批發商 LINE 叫貨與 AI 轉單**：[OrderUp B2B](https://www.orderupb2b.com/faq)（手寫訂單照片轉單並套用合約價）、[OrderFlow Pro](https://line.m2buy.com/line-order-system/)（自稱約 200 家批發客戶）、[Dinkoko](https://actgsys.com/zh/blog/food-wholesale-erp-line-ordering-2026)、[高偉](https://www.gway.com.tw/blog/article.php?id=81)。
+- **記帳事務所 LINE 收憑證與 AI 辨識**：[Buuking](https://aibuuking.com/line-voucher-upload/)、[Laushu](https://laushu.app/features/intake)、[Paqut](https://tw.paqut.net/blog/bookkeeper-client-document-collection/)、[碼海](https://mahitech.co/solutions/receipt-intake/)。
+
+這些都是**片段**：OrderUp 在訂單成立後就停止，Buuking 從收到憑證照片才開始。沒有人涵蓋整條鏈：**LINE 訂單 → 出貨 → 電子發票 → 收款 → 401 → 記帳士**。工具之間的縫隙就是 2016 年那套作法還活著的地方：重複輸入、月底重建、催收憑證。
+
+建議將 §5 的差異化「AI、LINE、鼎新遷移與記帳士協作工作台」改為：**一條相連的資料流，帳務由營業事件自然產生。**
+
+### 三、願景：記帳是營運的副產品
+2016 年的作法把會計當成**重建**：事情發生在 LINE、紙本與 Excel，再由人重建進 ERP，月底記帳士再重建一次。2026 年每筆紀錄都可以**在發生當下就結構化**：
+- 訂單訊息成為草稿。
+- 出貨成為發票，並上傳平台。
+- 銀行明細自動配對。
+- 401 隨時可出。
+
+月結從重建帳務變成**確認例外**。人只看需要判斷的事：不清楚的訂單行、未配對的收款、上傳失敗。
+
+### 四、把轉換成本降到接近零
+| 轉換成本 | 消除方式 |
+|---|---|
+| **遷移**（最大的顧慮） | **從政府已有的資料開始。** B2B 發票幾乎全為電子發票，財政部電子發票整合服務平台已存有客戶的銷項與進項發票。第一天下載即可重建客戶與供應商（含統編）、品項（取自發票明細）、401 草稿與應收應付輪廓；鼎新／Excel 匯出只用來補缺。*（需確認營業人如何下載自己的發票資料：經平台或經加值中心。）* |
+| **再訓練** | 多數員工不必打開 ERP：客戶照舊在 LINE 下單，業務轉傳照片，倉管拿列印的揀貨單，記帳士用唯讀入口。列印格式沿用現行出貨單與中一刀表單。 |
+| **客戶與供應商改變作法** | 不必改變：同樣的 LINE 對話、同樣在平台上的發票。OrderUp 與 OrderFlow 的訴求「客戶不用改習慣」是對的，我們做到同樣的事且沒有整合縫隙。 |
+| **切換風險與雙系統並行** | **影子模式**：以客戶的真實資料（平台發票、銀行 CSV、LINE 訂單）與現行系統並行，在切換**之前**就產出 401 草稿與應收帳齡。記帳士比對一個申報期，下一期首日切換。價值在切換前就出現。 |
+| **記帳士關係** | 記帳士是**推薦**換系統的人。若銷項發票在本系統開立、進項發票從平台拉取，記帳士就不必催憑證，正是 Buuking 與 Laushu 在賣的痛點。免費工作台讓記帳士成為銷售通路。 |
+| **怕再被綁住**（Threads 與 PTT 的不滿） | 開源、隨時匯出全部資料、允許自架、月約、公開支援價格。再進一步：**因本系統造成第 48 條之 2 逾期上傳罰鍰者，由我們負擔。** 既有廠商不會跟進，且直接回應 2025 年新的罰則風險。 |
+
+### 五、擬寫入正文的項目
+1. **Phase 4**：以「自電子發票平台匯入」作為主要遷移來源，鼎新／Excel 為補充。先確認資料取得方式。
+2. **影子模式**：並行一個申報期，由記帳士簽核比對結果。
+3. **§5**：將「差異化在 AI、LINE…」改為相連資料流的定位，並列出 OrderUp、OrderFlow、Buuking、Laushu 為單點產品競品。
+4. **產品政策**：加入公開支援價格、不採高價綁約維護、逾期上傳罰鍰保證（商業決策，由產品負責人決定）。
+
+**風險**：AI 轉單須優於人工 8–20% 的錯誤率，且對不確定的行應標記而非猜測。OrderFlow Pro 已會標記不清楚的行請人員確認，這是最低標準。
