@@ -39,7 +39,7 @@
 |---|---|---|
 | a | 多租戶：一客戶一站台，或一站台多公司？ | **一客戶一站台**（同一 bench 多站台）。Item、Item Price、Price List 無 Company 欄位；Customer、Supplier 只有標示內部往來的 `represents_company`，不表示資料歸屬；User Permission 無法隔離；各類 Settings、模型金鑰、LINE channel 皆為全站共用。Frappe 依請求的主機名稱決定站台，隔離不需程式；客戶退租時的完整匯出即單一站台備份。 |
 | b | 電子發票通道：哪一家加值中心？ | **綠界 ECPay**；光貿 Amego 為備選。簽約前以一天沙箱試作定案：免稅發票帶買受人統編開立、作廢、折讓、查詢；並取得書面確認：空白字軌代上傳的授權流程、B2B 存證費用、買受人通知與證明聯交付方式。串接方式與字軌處理見 §3.4。 |
-| c | 存貨計價：移動平均或先進先出？ | **生鮮建為庫存品項，計價採移動平均**，於建立 Company 時設定 `valuation_method`（首筆庫存交易後不可更改；品項層級只能由先進先出轉成移動平均，無法反向）。所得稅法第 44 條、營利事業所得稅查核準則第 51 條允許；同種類存貨於同一會計年度須採同一方法；ERPNext 無按月加權平均。Pick List 與 Stock Reconciliation 只處理庫存品項，因此生鮮不設為非庫存品項。`allow_negative_stock` 維持預設 0；種子客戶確無法在出貨單提交前登錄進貨時，才逐品項開啟。導入前與記帳士確認年底存貨數字的計價方式。 |
+| c | 存貨計價：移動平均或先進先出？ | **生鮮建為庫存品項，計價採移動平均**，於首筆庫存交易前由 `setup_company` 設定 Company `valuation_method`（§3.3；首筆庫存交易後不可更改；品項層級只能由先進先出轉成移動平均，無法反向）。所得稅法第 44 條、營利事業所得稅查核準則第 51 條允許；同種類存貨於同一會計年度須採同一方法；ERPNext 無按月加權平均。Pick List 與 Stock Reconciliation 只處理庫存品項，因此生鮮不設為非庫存品項。`allow_negative_stock` 維持預設 0；種子客戶確無法在出貨單提交前登錄進貨時，才逐品項開啟。導入前與記帳士確認年底存貨數字的計價方式。 |
 | d | 種子客戶是否屬食品安全衛生管理法第 9 條公告須建立追溯追蹤系統者？ | **只向國內供應商進貨、轉售未加工生鮮者不屬公告範圍，不建置任何追溯功能。** 公告（衛授食字第 1131300891 號，2024-04-25）的生鮮相關類別只涵蓋輸入業者，或具工廠登記並適用食品安全管制系統準則的製造加工業者；第 24 款另需資本額 3,000 萬元。第 9 條第 1 項的來源文件保存，以原生進貨單據與供應商主檔滿足。向種子客戶確認三點：是否為任何食品的報關進口人（水產、肉類加工品、蔬果、殼蛋、黃豆／玉米／麥類）；是否具工廠登記從事截切、分裝、醃漬等加工且資本額達 3,000 萬元；是否曾被衛生局要求上傳「非追不可」。任一為是時，依 §6.1 建置。 |
 | e | LINE 叫貨與電子發票的建置先後？ | **電子發票先上線。** 主檔遷移完成後，以雙月申報期首日為切換點，期間訂單由內勤手動建立。LINE 判讀以匯出對話離線重播，與上線準備並行；Webhook 於電子發票上線且重播通過後才對外啟用（§2.4）。加值中心簽約、財政部授權與字軌登錄於第一天啟動：同一字軌區間不得同時設定於兩套發票系統，切換為一次性。 |
 
@@ -128,18 +128,22 @@
 3. 測試：覆寫檔每個 `msgid` 須存在於上游（上游改字串後，覆寫會靜默失效）；譯文不含簡體字。
 
 ### 3.3 會計科目、稅務、幣別與格式
-- **會計科目表**：與首位合作記帳士確認科目與代碼，確保總帳匯出可匯入事務所軟體；以原生 Chart of Accounts Importer 匯入（自訂 app 無法加入設定精靈的科目表清單）。上游 `tw_chart_of_accounts.json` 的進項稅額 1281、銷項稅額 2281 未設為 `Tax`。
-- **營業稅科目與範本**：進項、銷項分設科目（上游設定精靈只建立單一 5%「VAT」科目）。範本：
-  - 銷項：應稅 5%、零稅率、免稅。
-  - 進項：可扣抵 5%；不可扣抵（稅額記入費用科目；存貨品項以 `Valuation and Total` 併入成本）。
+- **會計科目表**：與首位合作記帳士確認科目與代碼，確保總帳匯出可匯入事務所軟體；以原生 Chart of Accounts Importer 匯入（自訂 app 無法加入設定精靈的科目表清單）。上游 `tw_chart_of_accounts.json` 不可直接使用：預設應收為 1132 應收票據貼現、預設應付為 2333 長期應付租賃負債，且無預設收入科目；進項稅額 1281、銷項稅額 2281 未設為 `Tax`。
+- **營業稅科目與範本**：銷項稅額 2281、進項稅額 1281 分設科目。範本：
+  - 銷項：應稅 5%（Sales Taxes and Charges Template「營業稅 5%」，2281，預設）、免稅（Item Tax Template「免稅」）。種子客戶無外銷，不設零稅率。
+  - 進項：可扣抵 5%（Purchase Taxes and Charges Template「營業稅 5%」，1281，預設）。不可扣抵進項以含稅金額登錄、不套用範本，存貨品項的稅額因此併入成本。
+  - Item Tax Template「免稅」將 2281 與 1281 的稅率設為 0；未設 Item Tax Template 的品項依範本課 5%。
+  - 科目表定案後執行一次 `bench --site <site> execute erpnext_tw.install.setup_company --args '["<公司>"]'`：Company `valuation_method` 設為 Moving Average；1281、2281 設為 `Tax`；建立上述範本。設定精靈與 Chart of Accounts Importer 都會另建 5%「VAT」科目與「Taiwan Tax」範本，`setup_company` 將其刪除。Chart of Accounts Importer 會刪除公司全部科目與 Sales／Purchase Taxes and Charges Template，因此 `setup_company` 在匯入之後執行。
+  - Accounts Settings `add_taxes_from_item_tax_template` 預設為 1，會依 Item Tax Template 列出的每個科目加稅額列；`after_install` 將其設為 0，含免稅品項的銷貨發票才不會多出 1281 稅額列。
+  - 預設範本只在表單中自動帶入；伺服器程式建立的單據（如 LINE 叫貨的 Sales Order 草稿，§1）須自行帶入預設範本。
 - **課稅別分開開立**：應稅、零稅率、免稅分別開立發票（統一發票使用辦法第 8 條第 2 項）。
   - 種子客戶銷售生鮮食材。未經加工之生鮮農、林、漁、牧產物（蔬果、肉品、魚介）及稻米、麵粉免徵營業稅（營業稅法第 8 條第 1 項第 19–21 款）；加工品為應稅。
   - 品項課稅別由 Item Tax Template 決定。每張 Sales Invoice 只含一種課稅別；出貨單同時含應稅與免稅品項時，依課稅別拆成兩張發票。
   - 種子客戶兼營應稅與免稅，申報 403（§3.5）。
 - **新台幣與進位**：
   - 啟用 Currency TWD（站台預設停用）。
-  - 單價至少保留 2 位小數（電子發票單價最多 7 位小數），以 Property Setter 設定單價欄位精度。
-  - 發票層級的銷售額與稅額為整數，依營業稅法第 14 條四捨五入至元。
+  - 單價與存貨計價單價維持 2 位小數（電子發票單價最多 7 位小數）。`currency_precision` 不設為 0：該設定適用全部 Currency 欄位，存貨計價單價也會取整。
+  - 發票層級的銷售額與稅額為整數，依營業稅法第 14 條四捨五入至元。稅額：`after_install` 以 Property Setter 將 Sales／Purchase Taxes and Charges 的 `tax_amount` 精度設為 0，每張單據的稅額合計依 `rounding_method` 取整（未稅 50 元得 3 元，49 元得 2 元）。`round_row_wise_tax` 維持 0，稅額以單據合計計算。上游 regional round-off（`get_regional_round_off_accounts`）以 Python `round()` 計算（.5 取偶），不使用。
   - System Settings 的 `rounding_method` 預設為 `Banker's Rounding (legacy)`（.5 取最近偶數，如稅額 2.5 元得 2 元）；`after_install` 將其設為 `Commercial Rounding`（.5 進位）。安裝精靈完成時會寫回 `Banker's Rounding`，因此 `setup_wizard_complete` hook 再設一次。
   - `smallest_currency_fraction_value = 1` 只影響 `rounded_total`。金額精度與數字格式由 System Settings（`currency_precision`、`number_format`）決定；站台未啟用 `use_number_format_from_currency`。
 - **中文大寫金額**：電子發票無此需求。確認收據等列印需求後，以 Jinja helper 實作（`num2words` 不支援 `zh`／`zh_TW`，`in_words` 輸出英文）。
@@ -313,7 +317,7 @@
 **上游原始碼（`_upstream/`）**
 - MCP：`frappe/frappe/mcp/`；`frappe/frappe/core/doctype/system_settings/system_settings.json`（`enable_mcp`、`additional_mcp_roles`）
 - 語言：`frappe/frappe/geo/languages.csv`、`frappe/frappe/translate.py`（翻譯合併順序）
-- 科目表：`erpnext/.../chart_of_accounts/verified/tw_chart_of_accounts.json`；稅務範本：`erpnext/.../setup_wizard/data/country_wise_tax.json`
+- 科目表：`erpnext/.../chart_of_accounts/verified/tw_chart_of_accounts.json`、`erpnext/.../chart_of_accounts_importer/chart_of_accounts_importer.py`（`unset_existing_data`）；稅務範本：`erpnext/.../setup_wizard/data/country_wise_tax.json`、`erpnext/.../setup_wizard/operations/taxes_setup.py`、`erpnext/erpnext/accounts/doctype/accounts_settings/accounts_settings.py`（`add_taxes_from_item_tax_template`）、`erpnext/erpnext/public/js/controllers/transaction.js`（預設範本帶入）
 - 退貨：`erpnext/erpnext/controllers/sales_and_purchase_return.py`；鎖帳：`erpnext/erpnext/accounts/general_ledger.py`（`validate_accounting_period`）
 - 精度與進位：`frappe/frappe/model/meta.py`；`frappe/frappe/core/doctype/system_settings/system_settings.json`（`rounding_method`）；`frappe/frappe/desk/page/setup_wizard/setup_wizard.py`（`update_system_settings`）；`erpnext/erpnext/controllers/taxes_and_totals.py`（`rounded_total`）
 - 多公司隔離：`erpnext/.../stock/doctype/item/item.json`、`selling/doctype/customer/customer.json`、`buying/doctype/supplier/supplier.json`、`stock/doctype/item_price/item_price.json`、`stock/doctype/price_list/price_list.json`
