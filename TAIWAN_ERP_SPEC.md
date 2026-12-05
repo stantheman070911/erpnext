@@ -140,6 +140,7 @@
   - 啟用 Currency TWD（站台預設停用）。
   - 單價至少保留 2 位小數（電子發票單價最多 7 位小數），以 Property Setter 設定單價欄位精度。
   - 發票層級的銷售額與稅額為整數，依營業稅法第 14 條四捨五入至元。
+  - System Settings 的 `rounding_method` 預設為 `Banker's Rounding (legacy)`（.5 取最近偶數，如稅額 2.5 元得 2 元）；`after_install` 將其設為 `Commercial Rounding`（.5 進位）。
   - `smallest_currency_fraction_value = 1` 只影響 `rounded_total`。金額精度與數字格式由 System Settings（`currency_precision`、`number_format`）決定；站台未啟用 `use_number_format_from_currency`。
 - **中文大寫金額**：電子發票無此需求。確認收據等列印需求後，以 Jinja helper 實作（`num2words` 不支援 `zh`／`zh_TW`，`in_words` 輸出英文）。
 - **列印格式**：出貨單（餐廳簽收聯，兼作送貨單）與揀貨單。倉管與司機只拿紙本作業，不登入 ERP。
@@ -284,14 +285,14 @@
 2. **紙本出單**：原生 Pick List 與餐廳簽收的出貨單列印格式；倉管與司機不登入 ERP（§3.3）。
 3. **電子發票**：單一加值中心 API 開立、作廢、折讓與狀態查詢；Sales Invoice 存發票號碼與上傳狀態；Customer 統編檢查碼；依課稅別拆單；重試；上傳失敗才通知（§3.4）。
 4. **收款**：原生帳齡、月結對帳單與 Payment Entry（§3.6）。
-5. **設定**：系統語言 zh-TW、TWD 與整數稅額、進銷項稅額分設科目與範本、台斤換算、模組隱藏、`enable_mcp = 0`、核心畫面的 `.po` 覆寫；compose 加入 §0.4 服務。
+5. **設定**：系統語言 zh-TW、TWD 與整數稅額（`rounding_method = Commercial Rounding`）、進銷項稅額分設科目與範本、台斤換算、模組隱藏、`enable_mcp = 0`、核心畫面的 `.po` 覆寫；compose 加入 §0.4 服務。
 6. **記帳士**：唯讀角色與匯出（§4）。
 7. **遷移**：平台發票資料建立客戶與供應商（含統編）；品項與價格自客戶 Excel 以 Data Import 匯入（§3.6）。
 
 **驗收標準**
 | 項目 | 驗收標準 |
 |---|---|
-| 基礎設定 | 新站台開立應稅銷貨發票，稅額入 2281 且為整數 |
+| 基礎設定 | 新站台開立應稅銷貨發票，稅額入 2281 且為整數；未稅 50 元的稅額為 3 元（.5 進位） |
 | LINE 叫貨 | 重播種子客戶 50 串真實歷史叫貨對話：至少 95% 的行正確或被標記待確認；全部草稿為 `docstatus = 0`；任何客戶都無法取得其他客戶的資料 |
 | 電子發票 | 加值中心測試環境跑通開立、作廢、折讓；模擬中斷後重試不產生重複號碼，且上傳失敗通知發出 |
 | 收款 | 月結對帳單與客戶自有紀錄一致 |
@@ -307,7 +308,7 @@
 - 語言：`frappe/frappe/geo/languages.csv`、`frappe/frappe/translate.py`（翻譯合併順序）
 - 科目表：`erpnext/.../chart_of_accounts/verified/tw_chart_of_accounts.json`；稅務範本：`erpnext/.../setup_wizard/data/country_wise_tax.json`
 - 退貨：`erpnext/erpnext/controllers/sales_and_purchase_return.py`；鎖帳：`erpnext/erpnext/accounts/general_ledger.py`（`validate_accounting_period`）
-- 精度：`frappe/frappe/model/meta.py`；`erpnext/erpnext/controllers/taxes_and_totals.py`（`rounded_total`）
+- 精度與進位：`frappe/frappe/model/meta.py`；`frappe/frappe/core/doctype/system_settings/system_settings.json`（`rounding_method`）；`erpnext/erpnext/controllers/taxes_and_totals.py`（`rounded_total`）
 - 多公司隔離：`erpnext/.../stock/doctype/item/item.json`、`selling/doctype/customer/customer.json`、`buying/doctype/supplier/supplier.json`、`stock/doctype/item_price/item_price.json`、`stock/doctype/price_list/price_list.json`
 - 編碼：`frappe/frappe/core/doctype/file/file.py`（`FILE_ENCODING_OPTIONS`）
 - 大寫金額：`frappe/frappe/utils/data.py`（`in_words` 呼叫 `num2words`）
