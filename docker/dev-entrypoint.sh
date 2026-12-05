@@ -18,6 +18,12 @@ cd "$BENCH_DIR"
 SITE_PACKAGES="$("$BENCH_DIR/env/bin/python" -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")"
 echo "$APP_DIR" > "$SITE_PACKAGES/$APP_NAME.pth"
 
+# Worker, scheduler and socketio pass their command as arguments. The app service
+# owns bench config and site creation; compose starts them once it is healthy.
+if [ "$#" -gt 0 ]; then
+  exec "$@"
+fi
+
 # 2. Register custom app in sites/apps.txt and configure shared bench settings
 "$BENCH_DIR/env/bin/python" - <<PY
 import json
@@ -37,6 +43,9 @@ cfg.update({
     "redis_cache": "$REDIS_CACHE",
     "redis_queue": "$REDIS_QUEUE",
     "redis_socketio": "$REDIS_CACHE",
+    # socketio authenticates each connection by calling back to the web server
+    "webserver_host": "app",
+    "webserver_port": 8000,
     "developer_mode": 1,
     "default_site": "$SITE_NAME",
 })
@@ -56,5 +65,8 @@ if [ ! -f "$BENCH_DIR/sites/$SITE_NAME/site_config.json" ]; then
     --set-default
 fi
 
-# 5. Start live-reloading Frappe dev server
+# 5. Compile erpnext_tw .po to .mo (no-op until erpnext_tw/locale exists)
+bench compile-po-to-mo --app "$APP_NAME"
+
+# 6. Start live-reloading Frappe dev server
 exec bench --site "$SITE_NAME" serve --port 8000

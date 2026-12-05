@@ -1,3 +1,20 @@
+x-bench: &bench
+  image: docker.io/frappe/erpnext:${ERPNEXT_VERSION:-version-16}
+  working_dir: /home/frappe/frappe-bench
+  entrypoint: ["bash", "/home/frappe/frappe-bench/apps/erpnext_tw/docker/dev-entrypoint.sh"]
+  environment:
+    SITE_NAME: ${SITE_NAME:-dev.localhost}
+    DB_HOST: db
+    DB_PORT: "3306"
+    DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-admin}
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+    REDIS_CACHE: redis://redis-cache:6379
+    REDIS_QUEUE: redis://redis-queue:6379
+  volumes:
+    - .:/home/frappe/frappe-bench/apps/erpnext_tw
+    - /home/frappe/frappe-bench/apps/erpnext_tw/_upstream
+    - sites:/home/frappe/frappe-bench/sites
+
 services:
   db:
     image: docker.io/mariadb:11.8
@@ -35,29 +52,44 @@ services:
       retries: 5
 
   app:
-    image: docker.io/frappe/erpnext:${ERPNEXT_VERSION:-version-16}
-    working_dir: /home/frappe/frappe-bench
-    entrypoint: ["bash", "/home/frappe/frappe-bench/apps/erpnext_tw/docker/dev-entrypoint.sh"]
-    environment:
-      SITE_NAME: ${SITE_NAME:-dev.localhost}
-      DB_HOST: db
-      DB_PORT: "3306"
-      DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-admin}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
-      REDIS_CACHE: redis://redis-cache:6379
-      REDIS_QUEUE: redis://redis-queue:6379
+    <<: *bench
     ports:
       - "${APP_PORT:-8000}:8000"
-    volumes:
-      - .:/home/frappe/frappe-bench/apps/erpnext_tw
-      - /home/frappe/frappe-bench/apps/erpnext_tw/_upstream
-      - sites:/home/frappe/frappe-bench/sites
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/method/ping"]
+      start_period: 15m
+      interval: 10s
+      timeout: 5s
+      retries: 3
     depends_on:
       db:
         condition: service_healthy
       redis-cache:
         condition: service_healthy
       redis-queue:
+        condition: service_healthy
+
+  worker:
+    <<: *bench
+    command: ["bench", "worker"]
+    depends_on:
+      app:
+        condition: service_healthy
+
+  scheduler:
+    <<: *bench
+    command: ["bench", "schedule"]
+    depends_on:
+      app:
+        condition: service_healthy
+
+  socketio:
+    <<: *bench
+    command: ["bench", "socketio"]
+    ports:
+      - "9000:9000"
+    depends_on:
+      app:
         condition: service_healthy
 
 volumes:

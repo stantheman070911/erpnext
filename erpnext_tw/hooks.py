@@ -6,3 +6,5 @@ app_email = "dev@erpnext-tw.local"
 app_license = "MIT"
 
 required_apps = ["erpnext"]
+
+after_install = "erpnext_tw.install.after_install"
