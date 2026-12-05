@@ -140,7 +140,7 @@
   - 啟用 Currency TWD（站台預設停用）。
   - 單價至少保留 2 位小數（電子發票單價最多 7 位小數），以 Property Setter 設定單價欄位精度。
   - 發票層級的銷售額與稅額為整數，依營業稅法第 14 條四捨五入至元。
-  - System Settings 的 `rounding_method` 預設為 `Banker's Rounding (legacy)`（.5 取最近偶數，如稅額 2.5 元得 2 元）；`after_install` 將其設為 `Commercial Rounding`（.5 進位）。
+  - System Settings 的 `rounding_method` 預設為 `Banker's Rounding (legacy)`（.5 取最近偶數，如稅額 2.5 元得 2 元）；`after_install` 將其設為 `Commercial Rounding`（.5 進位）。安裝精靈完成時會寫回 `Banker's Rounding`，因此 `setup_wizard_complete` hook 再設一次。
   - `smallest_currency_fraction_value = 1` 只影響 `rounded_total`。金額精度與數字格式由 System Settings（`currency_precision`、`number_format`）決定；站台未啟用 `use_number_format_from_currency`。
 - **中文大寫金額**：電子發票無此需求。確認收據等列印需求後，以 Jinja helper 實作（`num2words` 不支援 `zh`／`zh_TW`，`in_words` 輸出英文）。
 - **列印格式**：出貨單（餐廳簽收聯，兼作送貨單）與揀貨單。倉管與司機只拿紙本作業，不登入 ERP。
@@ -315,7 +315,7 @@
 - 語言：`frappe/frappe/geo/languages.csv`、`frappe/frappe/translate.py`（翻譯合併順序）
 - 科目表：`erpnext/.../chart_of_accounts/verified/tw_chart_of_accounts.json`；稅務範本：`erpnext/.../setup_wizard/data/country_wise_tax.json`
 - 退貨：`erpnext/erpnext/controllers/sales_and_purchase_return.py`；鎖帳：`erpnext/erpnext/accounts/general_ledger.py`（`validate_accounting_period`）
-- 精度與進位：`frappe/frappe/model/meta.py`；`frappe/frappe/core/doctype/system_settings/system_settings.json`（`rounding_method`）；`erpnext/erpnext/controllers/taxes_and_totals.py`（`rounded_total`）
+- 精度與進位：`frappe/frappe/model/meta.py`；`frappe/frappe/core/doctype/system_settings/system_settings.json`（`rounding_method`）；`frappe/frappe/desk/page/setup_wizard/setup_wizard.py`（`update_system_settings`）；`erpnext/erpnext/controllers/taxes_and_totals.py`（`rounded_total`）
 - 多公司隔離：`erpnext/.../stock/doctype/item/item.json`、`selling/doctype/customer/customer.json`、`buying/doctype/supplier/supplier.json`、`stock/doctype/item_price/item_price.json`、`stock/doctype/price_list/price_list.json`
 - 編碼：`frappe/frappe/core/doctype/file/file.py`（`FILE_ENCODING_OPTIONS`）
 - 大寫金額：`frappe/frappe/utils/data.py`（`in_words` 呼叫 `num2words`）
