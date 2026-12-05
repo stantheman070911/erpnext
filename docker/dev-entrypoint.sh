@@ -65,9 +65,11 @@ if [ ! -f "$BENCH_DIR/sites/$SITE_NAME/site_config.json" ]; then
     --set-default
 fi
 
-# 5. Compile .po to .mo for every app: the sites volume holds no compiled translations,
-#    so without this the desk shows English. Unchanged files are skipped.
-bench compile-po-to-mo
+# 5. Compile zh_TW .po to .mo for every app: the sites volume holds no compiled translations,
+#    so without this the desk shows English. erpnext_tw/locale/zh_TW.po covers every string the
+#    simplified zh catalog would supply. Clearing the cache drops translations merged before.
+bench compile-po-to-mo --locale zh_TW
+bench --site "$SITE_NAME" clear-cache
 
 # 6. Start live-reloading Frappe dev server
 exec bench --site "$SITE_NAME" serve --port 8000

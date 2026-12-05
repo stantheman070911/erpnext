@@ -9,24 +9,43 @@ CORE_MODULES = "核心模組"
 
 
 def after_install():
+	system_settings = {
+		# MCP exposes delete, update and submit/cancel with the user's full permissions;
+		# this product does not use it (TAIWAN_ERP_SPEC.md §0.4).
+		"enable_mcp": 0,
+		"language": "zh-TW",
+		"rounding_method": COMMERCIAL_ROUNDING,
+	}
 	# Written directly: saving System Settings requires a time zone, which the setup wizard sets later.
-	frappe.db.set_single_value(
-		"System Settings",
-		{
-			# MCP exposes delete, update and submit/cancel with the user's full permissions;
-			# this product does not use it (TAIWAN_ERP_SPEC.md §0.4).
-			"enable_mcp": 0,
-			"language": "zh-TW",
-			"rounding_method": COMMERCIAL_ROUNDING,
-		},
-	)
+	# A save would also copy each value into the defaults the desk boots with, so do that here.
+	frappe.db.set_single_value("System Settings", system_settings)
+	for key, value in system_settings.items():
+		frappe.db.set_default(key, value)
 	set_default_language("zh-TW")
+
+	# Traditional Chinese, with English as the alternative (TAIWAN_ERP_SPEC.md §3.2). A guest whose
+	# browser asks for zh-CN then gets the system language, not the simplified zh catalog.
+	frappe.db.set_value("Language", {"name": ["not in", ["zh-TW", "en"]]}, "enabled", 0)
+
 	frappe.db.set_value("Currency", "TWD", {"enabled": 1, "smallest_currency_fraction_value": 1})
 
 	# Invoice tax is whole yuan. Each tax row's total is rounded with this field's precision
 	# under rounding_method; unit prices and stock valuation keep the currency precision.
 	for doctype in ("Sales Taxes and Charges", "Purchase Taxes and Charges"):
 		make_property_setter(doctype, "tax_amount", "precision", "0", "Select")
+
+	# A discount on the grand total splits it back into net and tax, and the rounded tax then no
+	# longer adds up to the total. Taiwan prices are quoted before tax, so discount the net.
+	for doctype in (
+		"Quotation",
+		"Sales Order",
+		"Delivery Note",
+		"Sales Invoice",
+		"Purchase Order",
+		"Purchase Receipt",
+		"Purchase Invoice",
+	):
+		make_property_setter(doctype, "apply_discount_on", "default", "Net Total", "Text")
 
 	# The 免稅 Item Tax Template names both 2281 and 1281; with this on, every sales invoice
 	# with an exempt item gains a zero 1281 row. Saved, not set directly: validate also
@@ -50,14 +69,28 @@ def after_install():
 
 
 def set_module_profile(doc, method=None):
+	# A User validate hook: roles from the form or a Role Profile are in place by now.
 	# System Managers keep every module: they create users and run Data Import.
-	if not doc.module_profile and "System Manager" not in {r.role for r in doc.roles}:
+	is_system_manager = "System Manager" in {r.role for r in doc.roles}
+	if is_system_manager and doc.module_profile == CORE_MODULES:
+		doc.module_profile = None
+		doc.block_modules = []
+	elif not is_system_manager and doc.is_new() and not doc.module_profile:
 		doc.module_profile = CORE_MODULES
+		doc.validate_allowed_modules()
 
 
 def after_setup_wizard(args):
-	# The setup wizard writes Banker's Rounding into System Settings.
-	frappe.db.set_single_value("System Settings", "rounding_method", COMMERCIAL_ROUNDING)
+	# The wizard writes Banker's Rounding and the language picked on its first page.
+	system_settings = frappe.get_single("System Settings")
+	system_settings.language = "zh-TW"
+	system_settings.rounding_method = COMMERCIAL_ROUNDING
+	system_settings.save()
+
+	# The Chart of Accounts Importer deletes every account, and this template's link to the
+	# wizard's VAT account stops it. setup_company removes the rest of the wizard's tax setup.
+	for name in frappe.get_all("Item Tax Template", {"title": "Taiwan Tax"}, pluck="name"):
+		frappe.delete_doc("Item Tax Template", name)
 
 	# 1 台斤 = 0.6 公斤 (TAIWAN_ERP_SPEC.md §3.6). The wizard installs Kg and the Mass category.
 	if not frappe.db.exists("UOM", "台斤"):

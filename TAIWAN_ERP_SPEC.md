@@ -45,7 +45,7 @@
 
 ### 0.4 開發環境前置
 - `compose.yaml` 目前只執行 `bench serve`，需加入 background worker、scheduler 與 socketio。`frappe.enqueue`、LINE Webhook 處理與電子發票上傳重試皆依賴這些服務。
-- `docker/dev-entrypoint.sh` 每次啟動執行 `bench compile-po-to-mo`，編譯全部 app 的翻譯檔（未變更者略過，首次約 12 秒）。`sites` volume 不含已編譯的 `.mo`：只編譯 `erpnext_tw` 時，Frappe 與 ERPNext 介面全為英文；`.po` 編譯成 `.mo` 後才生效（§3.2）。
+- `docker/dev-entrypoint.sh` 每次啟動執行 `bench compile-po-to-mo --locale zh_TW`，編譯全部 app 的 zh_TW 翻譯檔（未變更者略過），再執行 `bench --site <site> clear-cache`：合併後的翻譯快取在 Redis，只重新編譯不會更新。`sites` volume 不含已編譯的 `.mo`：未編譯時 Frappe 與 ERPNext 介面全為英文；`.po` 編譯成 `.mo` 後才生效（§3.2）。
 - 新站台的 `enable_mcp` 預設為 1。MCP 以使用者完整權限開放 delete、update、submit／cancel 等方法，本產品不使用此介面，`after_install` 將 `enable_mcp` 設為 0。
 
 ---
@@ -97,36 +97,81 @@
 
 ### 3.1 模組精簡
 - **核心模組**：Setup、Accounts、Selling、Buying、Stock，加上 `erpnext_tw` 合規模組。
-- **隱藏模組**：未設定時，僅具銷售、庫存、會計、採購角色的使用者可見 23 個模組（含 Manufacturing、CRM、Projects 與 Frappe 的 Build、Studio、Website）。`after_install` 建立 Module Profile「核心模組」，封鎖核心模組與 `ERPNext TW` 以外的全部模組；`User` 的 `before_insert` hook 將其套用於新使用者，具 System Manager 角色者除外（建立使用者、執行 Data Import 需要其他模組）。封鎖模組只隱藏導覽，不改變單據權限。
+- **隱藏模組**：未設定時，僅具銷售、庫存、會計、採購角色的使用者可見 23 個模組（含 Manufacturing、CRM、Projects 與 Frappe 的 Build、Studio、Website）。`after_install` 建立 Module Profile「核心模組」，封鎖核心模組與 `ERPNext TW` 以外的全部模組；`User` 的 `validate` hook 將其套用於新使用者，具 System Manager 角色者除外（建立使用者、執行 Data Import 需要其他模組），日後加上 System Manager 角色時移除。在表單新增使用者時角色於儲存後才設定，Role Profile 的角色於 `validate` 帶入，因此不在 `before_insert` 判斷。封鎖模組只隱藏導覽，不改變單據權限。
 - **國別模組**（`australia`、`italy`、`south_africa`、`turkey`、`united_arab_emirates`、`united_states`）僅在公司國別相符時生效，維持原狀。
 
 ### 3.2 語言與台灣用語
-**現況（v16 原始碼查核）**
-- `zh-TW` 已啟用（`languages.csv` 與 Language 表皆為 `enabled=1`），站台 System Settings 語言則為空；`after_install` 將其設為 `zh-TW`。
-- 未翻譯字串：ERPNext 1,586／12,092 條；Frappe 734／8,021 條。
-- 含簡體字（以「GB2312 收錄、Big5 未收錄」的字元判定）：ERPNext 143 條；Frappe 0 條。
+**語言**
+- 只啟用 `zh-TW` 與 `en`：`after_install` 停用其他 Language。zh-TW 為預設；英文是使用者可選的語言，也是沒有台灣譯文的字串的顯示語言。瀏覽器要求 zh-CN 的訪客取得系統語言 zh-TW。
+- `after_install` 與 `setup_wizard_complete` hook 都將 System Settings 語言設為 zh-TW。設定精靈依瀏覽器預選語言，選英文時會寫回英文。
 
-**術語修正（以 `msgid` 為準）**
+**上游現況（v16 原始碼查核）**
+- Frappe 以語言代碼的連字號判定父語言：zh-TW 先載入 `zh`（簡體）再以 `zh_TW` 覆蓋，zh_TW 缺譯而 zh 有譯的字串顯示簡體。`bench build` 會編譯全部語言的 `.mo`，不編譯 zh 無法防止。
+- `bench compile-po-to-mo` 將 placeholder 與原文不符的譯文標為 fuzzy 並略過，效果等同缺譯。
+- 在 zh-TW 介面顯示簡體的字串共 148 條：上游 zh_TW 含簡體字 144 條，只有 zh 譯文 4 條（含 placeholder 不符而被略過者）。未翻譯字串（ERPNext 1,586／12,092 條；Frappe 734／8,021 條）zh 也未翻譯，顯示英文。
+- 上游 zh_TW 另有約 1,900 條使用中國用語或夾雜英文「Item」，如「Item 組」「採購入庫」「納稅登記號」「財年」。
+
+**術語（以 `msgid` 為準）**
 | 英文原文 | 上游現譯 | 台灣用語 |
 |---|---|---|
 | Item | Item（未翻） | 品項 |
 | Item Code | Item 號 | 品號 |
 | Item Name | Item 名稱 | 品名 |
+| Item Group | Item 組 | 品項群組 |
 | Projects | 項目 | 專案 |
 | Journal Entry | 日記帳憑證 | 傳票 |
 | Purchase Invoice | 採購發票 | 進項發票 |
+| Sales Invoice | 銷售發票 | 銷項發票 |
 | Delivery Note | 銷售出庫 | 出貨單 |
+| Purchase Receipt | 採購入庫 | 進貨單 |
+| Purchase Order | 採購訂單 | 採購單 |
+| Material Request | 物料需求 | 請購單 |
 | Stock Entry | 物料移動 | 庫存異動 |
+| Stock Entry Type | 移動類型 | 庫存異動類型 |
+| Stock Ledger | 物料憑證 | 庫存明細帳 |
+| Stock Balance | 庫存餘額(收發存彙總表) | 庫存餘額 |
 | Write Off | 內部銷帳 | 沖銷 |
 | Kg | 千克 | 公斤 |
+| Serial No | 序列號 | 序號 |
+| Account | 帳號 | 會計科目 |
+| Payment Entry | 收付款憑證 | 收付款單 |
+| Bank Account | 銀行戶頭 | 銀行帳戶 |
+| Fiscal Year | 財年 | 會計年度 |
+| Tax ID | 納稅登記號 | 統一編號 |
+| Tax Category | 稅種 | 課稅類別 |
+| Net Total | 淨總計 | 未稅合計 |
+| Rounded Total | 圓整後總金額 | 四捨五入後總計 |
+| Conversion Factor | 轉換系數 | 換算係數 |
+| Valuation Rate | 成本價 | 單位成本 |
+| Valuation Method | 成本價計算方法 | 存貨計價方法 |
+| Credit Note | 退款 | 銷貨退回／折讓 |
+| Debit Note | 扣款 | 進貨退出／折讓 |
+| Customer Group／Supplier Group | 客戶組／供應商組 | 客戶群組／供應商群組 |
+| Supplier Invoice No／Bill No | 供應商發票號／發票號 | 供應商發票號碼／發票號碼 |
+| Process Statement Of Accounts | 客戶對帳單批處理 | 批次產生對帳單 |
+| Period Closing Voucher | 期末結帳憑證 | 期末結帳傳票 |
 
 - **保留現譯**：`Check`（勾選，核取方塊欄位類型）；`Cheque`（支票，非美國站台的付款方式）；`Wire Transfer`（電匯，台灣銀行常用語）。
 - **一詞多譯**（如 `Margin`）：以 `Property Setter` 修改特定欄位標籤。
 
+**用語替換（套用於全部譯文）**
+- 進銷存：物料移動→庫存異動、物料需求→請購單、物料組→品項群組、物料編碼／物料代碼／物料號→品號、物料名稱→品名、銷售出庫→出貨單、送貨單→出貨單、採購入庫／採購收貨單→進貨單、採購收貨→進貨、採購訂單→採購單、銷售發票→銷項發票、發貨→出貨、序列號→序號、批次號→批號、開票→開立發票、往來單位→往來對象、交易方→交易對象、客戶組／供應商組→客戶群組／供應商群組。譯文夾雜的英文「Item」→品項；英文 `msgid` 含 item 時，物料→品項（物料清單、原物料不變；其他「物料」指 materials，台灣同用）。
+- 會計：收付款憑證→收付款單、日記帳憑證→傳票、會計憑證→會計分錄、庫存憑證→庫存異動、物料憑證→庫存明細帳、銀行戶頭→銀行帳戶、納稅登記號／稅號→統一編號、財年→會計年度、圓整→四捨五入、系數→係數、批處理→批次處理、賬→帳、審批→簽核。
+- 介面（依臺灣在地化社群 L10N TW 詞彙表）：默認→預設、導入→匯入、導出→匯出、字段→欄位、模塊→模組、鏈接→連結、菜單→選單、服務器→伺服器、隊列→佇列、網絡→網路、軟件→軟體、硬件→硬體、禁用→停用、刷新→重新整理、搜索→搜尋、文檔→文件、網關→閘道器、綁定→繫結、插件→外掛程式、運行→執行、視頻→影片、屏幕→螢幕、實時→即時、兼容→相容、集成→整合、分辨率→解析度、信息→資訊、消息→訊息、支持→支援。
+- 介面（其他台灣慣用語）：創建→建立、設置→設定、用戶→使用者（用戶端不變）、添加→新增、打印→列印、模板→範本、文本→文字、點擊→點選、激活→啟用、粘貼→貼上、優先級→優先順序、組件→元件、短信→簡訊、複選框→核取方塊、調度程序→排程器、調度→排程、門戶→入口網站、查看→檢視、發送→傳送、聯繫→聯絡、性能→效能、互聯網→網際網路、博客→部落格、視圖→檢視、數據→資料、市場營銷／營銷→行銷、渠道→通路、條形碼→條碼、郵箱→信箱、批量→批次、存儲→儲存。
+- 依英文原文判斷：保存→儲存（Save）、登錄→登入（Log in）、註銷／退出登錄→登出（Log out）。台灣的「保存」「登錄」「註銷」另指保留、記錄、作廢（如註銷發票）。
+- 不替換：文件（台灣指 document，file 為檔案）、項目（item；project 為專案）、類型、權限、地址（郵寄地址；位址只指網路位址）、代碼、帳號（使用者帳號）、憑證（SSL 憑證等）。
+
 **做法**
-1. 覆寫寫在 `erpnext_tw/locale/zh_TW.po`。Frappe 先載入 `zh` 再載入 `zh-TW`，各自依 app 安裝順序合併，後安裝的 app 優先。覆寫檔編譯為 `sites/assets/locale/zh_TW/LC_MESSAGES/erpnext_tw.mo` 後生效（§0.4）。
-2. 範圍限內勤使用的核心畫面：(a) 上表術語；(b) 這些畫面中含簡體字與未翻譯的字串，人工校對後寫入。
-3. 測試（`erpnext_tw/tests/test_locale.py`）：覆寫檔每個 `msgid` 須存在於上游 `main.pot`（上游改字串後，覆寫會靜默失效）；譯文不含簡體字。
+1. 覆寫寫在 `erpnext_tw/locale/zh_TW.po`。Frappe 先載入 `zh` 再載入 `zh_TW`，各自依 app 安裝順序合併，後安裝的 app 優先，因此覆寫檔在 zh 已編譯時仍然生效。覆寫檔編譯為 `sites/assets/locale/zh_TW/LC_MESSAGES/erpnext_tw.mo` 後生效（§0.4）。
+2. 範圍為全部 Frappe 與 ERPNext 字串，共約 2,050 條覆寫：
+   - 含簡體字與只有 zh 譯文者：以 OpenCC `s2twp`（簡轉繁並轉台灣用語）轉換，再修正其誤轉：程式碼→代碼、型別→類型、專案→項目（`msgid` 不含 Project 時）、賬→帳。
+   - 其餘譯文：套用上列術語與用語替換，結果與上游不同者寫入。
+   - 上游已不使用的 `msgid`（不在 `main.pot`）不寫入；compile 規則略過的譯文（fuzzy、placeholder 不符）視為缺譯。
+3. 上游升級後依相同步驟重新產生；測試失敗即表示需要重做。轉換與替換結果未經逐條人工校對，使用者回報的用語直接修改覆寫檔。
+4. 測試（`erpnext_tw/tests/test_locale.py`）：
+   - 覆寫檔每個 `msgid` 須存在於上游 `main.pot`（上游改字串後，覆寫會靜默失效），且 placeholder 與原文相符（否則 compile 略過該條）。
+   - 依 Frappe 的載入順序合併上游 zh、zh_TW 與覆寫檔的原始 `.po`，套用 compile 規則後，所有上游使用中的字串譯文都不含簡體字。判定以中日韓統一表意文字中「GB2312 收錄、Big5 未收錄」者為簡體字。
 
 ### 3.3 會計科目、稅務、幣別與格式
 - **會計科目表**：與首位合作記帳士確認科目與代碼，確保總帳匯出可匯入事務所軟體；以原生 Chart of Accounts Importer 匯入（自訂 app 無法加入設定精靈的科目表清單）。上游 `tw_chart_of_accounts.json` 不可直接使用：預設應收為 1132 應收票據貼現、預設應付為 2333 長期應付租賃負債，且無預設收入科目；存貨群組下只有 1229 備抵存貨跌價損失，無可用的存貨科目；進項稅額 1281、銷項稅額 2281 未設為 `Tax`。
@@ -134,7 +179,7 @@
   - 銷項：應稅 5%（Sales Taxes and Charges Template「營業稅 5%」，2281，預設）、免稅（Item Tax Template「免稅」）。種子客戶無外銷，不設零稅率。
   - 進項：可扣抵 5%（Purchase Taxes and Charges Template「營業稅 5%」，1281，預設）。不可扣抵進項以含稅金額登錄、不套用範本，存貨品項的稅額因此併入成本。
   - Item Tax Template「免稅」將 2281 與 1281 的稅率設為 0；未設 Item Tax Template 的品項依範本課 5%。
-  - 科目表定案後執行一次 `bench --site <site> execute erpnext_tw.install.setup_company --args '["<公司>"]'`：Company `valuation_method` 設為 Moving Average；1281、2281 設為 `Tax`；建立上述範本。設定精靈與 Chart of Accounts Importer 都會另建 5%「VAT」科目與「Taiwan Tax」範本，`setup_company` 將其刪除。Chart of Accounts Importer 會刪除公司全部科目與 Sales／Purchase Taxes and Charges Template，因此 `setup_company` 在匯入之後執行。
+  - 科目表定案後執行一次 `bench --site <site> execute erpnext_tw.install.setup_company --args '["<公司>"]'`：Company `valuation_method` 設為 Moving Average；1281、2281 設為 `Tax`；建立上述範本。設定精靈與 Chart of Accounts Importer 都會另建 5%「VAT」科目與「Taiwan Tax」範本，`setup_company` 將其刪除。Chart of Accounts Importer 會刪除公司全部科目與 Sales／Purchase Taxes and Charges Template，因此 `setup_company` 在匯入之後執行。設定精靈建立的「Taiwan Tax」Item Tax Template 連結 VAT 科目，會使 Importer 無法刪除該科目，`setup_wizard_complete` hook 將其刪除。匯入檔須有一個 Account Type 為 Tax 的負債群組；否則 Importer 另建「關稅與稅項」群組存放 VAT，`setup_company` 刪除 VAT 後留下空群組，須手動刪除。
   - Accounts Settings `add_taxes_from_item_tax_template` 預設為 1，會依 Item Tax Template 列出的每個科目加稅額列；`after_install` 將其設為 0，含免稅品項的銷貨發票才不會多出 1281 稅額列。
   - 預設範本只在表單中自動帶入；伺服器程式建立的單據（如 LINE 叫貨的 Sales Order 草稿，§1）須自行帶入預設範本。
 - **課稅別分開開立**：應稅、零稅率、免稅分別開立發票（統一發票使用辦法第 8 條第 2 項）。
@@ -145,7 +190,8 @@
   - 啟用 Currency TWD（站台預設停用）。
   - 單價與存貨計價單價維持 2 位小數（電子發票單價最多 7 位小數）。`currency_precision` 不設為 0：該設定適用全部 Currency 欄位，存貨計價單價也會取整。
   - 發票層級的銷售額與稅額為整數，依營業稅法第 14 條四捨五入至元。稅額：`after_install` 以 Property Setter 將 Sales／Purchase Taxes and Charges 的 `tax_amount` 精度設為 0，每張單據的稅額合計依 `rounding_method` 取整（未稅 50 元得 3 元，49 元得 2 元）。`round_row_wise_tax` 維持 0，稅額以單據合計計算。上游 regional round-off（`get_regional_round_off_accounts`）以 Python `round()` 計算（.5 取偶），不使用。
-  - System Settings 的 `rounding_method` 預設為 `Banker's Rounding (legacy)`（.5 取最近偶數，如稅額 2.5 元得 2 元）；`after_install` 將其設為 `Commercial Rounding`（.5 進位）。安裝精靈完成時會寫回 `Banker's Rounding`，因此 `setup_wizard_complete` hook 再設一次。
+  - System Settings 的 `rounding_method` 預設為 `Banker's Rounding (legacy)`（.5 取最近偶數，如稅額 2.5 元得 2 元）；`after_install` 將其設為 `Commercial Rounding`（.5 進位）。安裝精靈完成時會寫回 `Banker's Rounding`，因此 `setup_wizard_complete` hook 再設一次。表單以啟動時載入的全域預設值計算，System Settings 儲存時才會同步；`after_install` 無法儲存（尚無時區），因此直接寫入兩者，hook 則儲存 System Settings。
+  - 折扣：套用於 Grand Total 的折扣會將含稅總額拆回未稅與稅額，稅額取整後銷售額 + 稅額 ≠ 總計（1,000 元折 50 元得 952.38 + 48）。`after_install` 以 Property Setter 將報價、訂單、出貨、發票與採購單據的 `apply_discount_on` 預設為 Net Total（1,000 元折 50 元得 950 + 48 = 998）。
   - `smallest_currency_fraction_value = 1` 只影響 `rounded_total`。金額精度與數字格式由 System Settings（`currency_precision`、`number_format`）決定；站台未啟用 `use_number_format_from_currency`。
 - **中文大寫金額**：電子發票無此需求。確認收據等列印需求後，以 Jinja helper 實作（`num2words` 不支援 `zh`／`zh_TW`，`in_words` 輸出英文）。
 - **列印格式**：出貨單（餐廳簽收聯，兼作送貨單）與揀貨單。倉管與司機只拿紙本作業，不登入 ERP。
@@ -297,7 +343,7 @@
 2. **紙本出單**：原生 Pick List 與餐廳簽收的出貨單列印格式；倉管與司機不登入 ERP（§3.3）。
 3. **電子發票**：單一加值中心 API 開立、作廢、折讓與狀態查詢；Sales Invoice 存發票號碼與上傳狀態；Customer 統編檢查碼；依課稅別拆單；重試；上傳失敗才通知（§3.4）。
 4. **收款**：原生帳齡、月結對帳單與 Payment Entry（§3.6）。
-5. **設定**：系統語言 zh-TW、TWD 與整數稅額（`rounding_method = Commercial Rounding`）、進銷項稅額分設科目與範本、台斤換算、Company `valuation_method = Moving Average`、模組隱藏、`enable_mcp = 0`、核心畫面的 `.po` 覆寫；compose 加入 §0.4 服務。
+5. **設定**：系統語言 zh-TW、TWD 與整數稅額（`rounding_method = Commercial Rounding`）、進銷項稅額分設科目與範本、台斤換算、Company `valuation_method = Moving Average`、模組隱藏、`enable_mcp = 0`、全部介面字串的台灣用語覆寫（§3.2）；compose 加入 §0.4 服務。
 6. **記帳士**：唯讀角色與匯出（§4）。
 7. **遷移**：平台發票資料建立客戶與供應商（含統編）；品項與價格自客戶 Excel 以 Data Import 匯入（§3.6）。
 
@@ -317,13 +363,18 @@
 
 **上游原始碼（`_upstream/`）**
 - MCP：`frappe/frappe/mcp/`；`frappe/frappe/core/doctype/system_settings/system_settings.json`（`enable_mcp`、`additional_mcp_roles`）
-- 語言：`frappe/frappe/geo/languages.csv`、`frappe/frappe/translate.py`（翻譯合併順序）
+- 語言：`frappe/frappe/geo/languages.csv`、`frappe/frappe/translate.py`（`get_parent_language`、翻譯合併順序、訪客語言判定）、`frappe/frappe/gettext/translate.py`（`_has_valid_placeholders`：compile 略過 placeholder 不符的譯文）、`frappe/frappe/commands/utils.py`（`bench build` 編譯全部語言）
 - 科目表：`erpnext/.../chart_of_accounts/verified/tw_chart_of_accounts.json`、`erpnext/.../chart_of_accounts_importer/chart_of_accounts_importer.py`（`unset_existing_data`）；稅務範本：`erpnext/.../setup_wizard/data/country_wise_tax.json`、`erpnext/.../setup_wizard/operations/taxes_setup.py`、`erpnext/erpnext/accounts/doctype/accounts_settings/accounts_settings.py`（`add_taxes_from_item_tax_template`）、`erpnext/erpnext/public/js/controllers/transaction.js`（預設範本帶入）
 - 退貨：`erpnext/erpnext/controllers/sales_and_purchase_return.py`；鎖帳：`erpnext/erpnext/accounts/general_ledger.py`（`validate_accounting_period`）
 - 精度與進位：`frappe/frappe/model/meta.py`；`frappe/frappe/core/doctype/system_settings/system_settings.json`（`rounding_method`）；`frappe/frappe/desk/page/setup_wizard/setup_wizard.py`（`update_system_settings`）；`erpnext/erpnext/controllers/taxes_and_totals.py`（`rounded_total`）
 - 多公司隔離：`erpnext/.../stock/doctype/item/item.json`、`selling/doctype/customer/customer.json`、`buying/doctype/supplier/supplier.json`、`stock/doctype/item_price/item_price.json`、`stock/doctype/price_list/price_list.json`
 - 編碼：`frappe/frappe/core/doctype/file/file.py`（`FILE_ENCODING_OPTIONS`）
 - 大寫金額：`frappe/frappe/utils/data.py`（`in_words` 呼叫 `num2words`）
+
+**用語來源**
+- [臺灣在地化社群 L10N TW 詞彙對照表](https://hackmd.io/@l10n-tw/glossaries)（介面用語）
+- [OpenCC](https://github.com/BYVoid/OpenCC) `s2twp` 設定（簡轉繁並轉台灣用語）
+- 台灣進銷存單據用語：[ERP 中小企業進銷存選購指南](https://actgsys.com/zh/blog/what-is-erp-sme-guide)（採購單、進貨驗收、出貨）、[iT 邦幫忙：收貨單與進貨單](https://ithelp.ithome.com.tw/articles/10425400)
 
 **法規與公告**
 - [營業稅法](https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0340080)（第 8、14、19、32、35、48 條之 2、49 條）
