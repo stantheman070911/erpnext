@@ -16,7 +16,10 @@ doc_events = {
 	"Customer": {"validate": "erpnext_tw.einvoice.validate_customer_tax_id"},
 	"Sales Invoice": {
 		"before_insert": "erpnext_tw.einvoice.clear_einvoice_fields",
-		"validate": "erpnext_tw.einvoice.validate_single_tax_category",
+		"validate": [
+			"erpnext_tw.einvoice.validate_single_tax_category",
+			"erpnext_tw.einvoice.validate_rounded_total",
+		],
 		"on_submit": "erpnext_tw.einvoice.queue_upload",
 		"on_cancel": "erpnext_tw.einvoice.queue_upload",
 	},

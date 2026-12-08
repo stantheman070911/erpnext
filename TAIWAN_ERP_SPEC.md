@@ -224,16 +224,16 @@
 - 本系統呼叫綠界 B2C 電子發票 API（`/B2CInvoice/`，`erpnext_tw/ecpay.py`）：開立（Issue）、作廢（Invalid）、折讓（Allowance）、作廢折讓（AllowanceInvalid），以及查詢（GetIssue、GetAllowanceList）。訊息格式、平台上傳與買受人通知由綠界負責。
 - 設定：`site_config.json` 的 `ecpay_url`、`ecpay_merchant_id`、`ecpay_hash_key`、`ecpay_hash_iv`；未設 `ecpay_merchant_id` 時不上傳。測試環境 `https://einvoice-stage.ecpay.com.tw` 使用綠界公開的測試商店 2000132，開立後直接標為已上傳，不實際上傳財政部。
 - B2B 存證發票以開立 API 帶買受人統編（`CustomerIdentifier`）開立；課稅別 `TaxType` 為 `1`（應稅）或 `3`（免稅），每張一種。混合課稅別（`TaxType = 9`）須經核准，本系統不使用。
-- 以統編開立且無載具時 `Print = 1`，須帶買受人地址；證明聯的交付方式（列印或電子郵件）依綠界書面確認。買受人電子郵件或手機須至少一項（取自發票的聯絡人）。
-- 金額：`vat = 0`（單價未稅）；`SalesAmount` 為含稅整數 `rounded_total`；`TaxAmount` 帶入帳上整數稅額（綠界接受與其計算相差 1 元內）；各行含稅 `ItemAmount` 依未稅金額比例分攤總額。折讓的 `ItemPrice` 為含稅單價。
+- 本系統不帶載具、不捐贈，一律 `Print = 1`，須帶買受人地址；證明聯的交付方式（列印或電子郵件）依綠界書面確認。買受人電子郵件或手機須至少一項（取自發票的聯絡人）。提交時不檢查這些欄位：缺少時由綠界拒絕，標為上傳失敗並通知。
+- 金額：`vat = 0`（單價未稅）；`SalesAmount` 為含稅整數 `rounded_total`（Sales Invoice 不可勾選 Disable Rounded Total，validate hook 檢查）；`TaxAmount` 帶入帳上整數稅額（綠界接受與其計算相差 1 元內）；各行含稅 `ItemAmount` 依未稅金額比例分攤總額。折讓的 `ItemPrice` 為含稅單價。
 - **字軌由客戶取得，綠界不代為取得**：
   - 客戶向國稅局取得字軌配號後，每期將區間登錄至綠界（每組 50 號）並設定啟用，才能開立。
   - 同一區間不得同時設定於其他發票系統（含 POS 與其他加值中心），以免重號；系統切換為一次性。
   - 空白字軌由綠界上傳，須客戶於財政部電子發票整合服務平台授權綠界，並逐區間設定。
 - B2B 存證的註銷重開須於發票所屬期別次月 13 日前完成；逾期處理依綠界書面確認。
-- 提交 Sales Invoice 時開立；取消時作廢；提交 Credit Note（須有 `return_against`）時開立折讓證明單，取消時作廢該折讓；Credit Note 的 `einvoice_number` 存折讓單號。`on_submit`／`on_cancel` hook 將 `einvoice_status` 設為待上傳並交由背景工作執行；排程每 10 分鐘重送待上傳與上傳失敗者。取消時綠界查無該發票（從未開立）則清空狀態。
+- 提交 Sales Invoice 時開立；取消時作廢；提交 Credit Note（須有 `return_against`）時開立折讓證明單，取消時作廢該折讓；Credit Note 的 `einvoice_number` 存折讓單號。`on_submit`／`on_cancel` hook 將 `einvoice_status` 設為待上傳並交由背景工作執行；排程每 10 分鐘重送待上傳與上傳失敗者。取消時綠界查無該發票（從未開立）則清空狀態；查到者作廢並記錄其號碼。上傳進行中取消時，作廢工作因同一 job id 未排入：該次上傳只記錄號碼、保留待上傳，由排程作廢。期初發票（`is_opening`，含其 Credit Note，§3.6）為遷移前已開立的應收，不經本系統開立或折讓。Credit Note 須先取消；其作廢折讓完成前即取消原發票時，綠界回覆 5070450（有折讓不可作廢），標為上傳失敗並通知，下次重試完成。
 - 冪等：開立的 `RelateNumber` 為單據名稱加建立時間（站台重建或共用測試環境時不重複）；每次開立前先以 GetIssue 查詢，已開立者直接記錄其號碼。折讓 API 無唯一鍵：開立前以 GetAllowanceList 查詢原發票的折讓，有金額相同、未作廢且未被任何 Credit Note 記錄者即採用。作廢與作廢折讓重送時，綠界回覆已作廢過（5070453、2000063）視為完成。
-- 上傳失敗即通知負責人（§2.3）：LINE 推播建置前，於開始失敗時寫入 Error Log，並以站內通知（Notification Log）通知單據建立者；之後的重試不重複通知。
+- 上傳失敗即通知負責人（§2.3）：LINE 推播建置前，於開始失敗時寫入 Error Log，並以站內通知（Notification Log）通知單據建立者；之後的重試不重複通知（取消使狀態回到待上傳，作廢再失敗時另行通知）。
 
 **法定時限與罰則（2025-01-01 起）**
 

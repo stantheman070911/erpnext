@@ -7,7 +7,7 @@ from erpnext.controllers.sales_and_purchase_return import make_return_doc
 from frappe.tests import IntegrationTestCase
 
 from erpnext_tw import ecpay
-from erpnext_tw.einvoice import FAILED, UPLOADED, relate_number, upload
+from erpnext_tw.einvoice import FAILED, PENDING, UPLOADED, relate_number, upload
 from erpnext_tw.tests.fixtures import make_item, make_sales_invoice
 
 # ECPay's published test merchant (developers.ecpay.com.tw/7849/).
@@ -52,6 +52,35 @@ class TestEcpayOffline(IntegrationTestCase):
 		self.assertEqual(status(si), (None, FAILED))
 		self.assertEqual(frappe.db.count("Notification Log", {"document_name": si.name, "for_user": si.owner}), 1)
 
+	def test_cancel_during_upload_leaves_it_to_retry(self):
+		# The cancel's void job is not queued while this upload holds the job id.
+		with patch.dict(frappe.conf, STAGE):
+			si = submitted_invoice([(make_item("_Test 應稅品項"), 100)])
+
+			def cancel_during_issue(api, data, ok=(1,)):
+				if api == "GetIssue":
+					return {"RtnCode": 2}
+				frappe.get_doc("Sales Invoice", si.name).cancel()
+				return {"InvoiceNo": "AB00000001"}
+
+			with patch("erpnext_tw.ecpay.call", cancel_during_issue):
+				upload(si.name)
+		self.assertEqual(status(si), ("AB00000001", PENDING))
+
+	def test_opening_invoice_is_not_issued(self):
+		# As the Opening Invoice Creation Tool makes them (§3.6).
+		si = make_sales_invoice([(make_item("_Test 應稅品項"), 100)])
+		si.is_opening = "Yes"
+		si.items[0].income_account = "Temporary Opening - _TTW"
+		with patch.dict(frappe.conf, STAGE):
+			si.submit()
+		self.assertEqual(status(si), (None, None))
+
+	def test_disabled_rounded_total_is_rejected(self):
+		si = make_sales_invoice([(make_item("_Test 應稅品項"), 100)])
+		si.disable_rounded_total = 1
+		self.assertRaisesRegex(frappe.ValidationError, "整數元", si.insert)
+
 	def test_not_configured_skips_upload(self):
 		with patch.dict(frappe.conf, {"ecpay_merchant_id": None}):
 			si = submitted_invoice([(make_item("_Test 應稅品項"), 100)])
@@ -90,6 +119,18 @@ class TestEcpayStage(IntegrationTestCase):
 		# The books' integer tax reached the invoice: 5% of 83.33 is 4.17.
 		self.assertEqual((found["IIS_Sales_Amount"], found["IIS_Tax_Amount"]), (si.rounded_total, 4))
 
+		si.reload()
+		si.cancel()
+		upload(si.name)
+		self.assertEqual(status(si), (lost[0]["InvoiceNo"], UPLOADED))
+		found = ecpay.call("GetIssue", {"RelateNumber": relate_number(si)})
+		self.assertEqual(found["IIS_Invalid_Status"], "1")
+
+	def test_cancel_after_lost_issue_voids_and_records_it(self):
+		si = submitted_invoice([(make_item("_Test 應稅品項"), 100)])
+		lost = []
+		with lose_response("Issue", lost):
+			upload(si.name)
 		si.reload()
 		si.cancel()
 		upload(si.name)
@@ -141,3 +182,12 @@ class TestEcpayStage(IntegrationTestCase):
 			{"SearchType": "1", "InvoiceNo": invoice_no, "Date": frappe.utils.nowdate()},
 		)["AllowanceInfo"]
 		self.assertEqual([a["IA_Invalid_Status"] for a in listing], ["1"])
+
+	def test_cancel_credit_note_of_unissued_invoice(self):
+		si = submitted_invoice([(make_item("_Test 應稅品項"), 100)])
+		credit_note = make_return_doc("Sales Invoice", si.name)
+		credit_note.submit()
+		credit_note.reload()
+		credit_note.cancel()
+		upload(credit_note.name)
+		self.assertEqual(status(credit_note), (None, None))

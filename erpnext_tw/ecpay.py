@@ -19,7 +19,6 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 class EcpayError(Exception):
 	def __init__(self, api, code, message):
 		super().__init__(f"綠界 {api} 失敗（{code}）：{message}")
-		self.code = code
 
 
 def is_enabled():

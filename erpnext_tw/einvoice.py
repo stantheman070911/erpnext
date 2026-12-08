@@ -31,6 +31,12 @@ def validate_single_tax_category(doc, method=None):
 		frappe.throw("每張發票只能有一種課稅別：應稅與免稅品項須分開開立")
 
 
+def validate_rounded_total(doc, method=None):
+	# E-invoice amounts are whole yuan, taken from rounded_total, which is 0 when rounding is off.
+	if doc.disable_rounded_total:
+		frappe.throw("發票金額須為整數元：不可停用四捨五入總額（Disable Rounded Total）")
+
+
 def clear_einvoice_fields(doc, method=None):
 	# no_copy keeps them out of a duplicate, but the desk's Amend copies no_copy fields too.
 	# A reissued invoice gets its own number (TAIWAN_ERP_SPEC.md §3.4).
@@ -49,8 +55,9 @@ ALLOWANCE_ALREADY_VOID = 2000063  # AllowanceInvalid
 def queue_upload(doc, method=None):
 	"""Sales Invoice on_submit and on_cancel (TAIWAN_ERP_SPEC.md §3.4): a submitted invoice is issued and a
 	submitted Credit Note makes an allowance; cancelling voids it. The upload runs in a background job."""
-	# An invoice submitted before ECPay was configured has nothing to void.
-	if not ecpay.is_enabled() or (doc.docstatus == 2 and not doc.einvoice_status):
+	# An invoice submitted before ECPay was configured has nothing to void. Opening invoices carry
+	# receivables invoiced before migration (§3.6).
+	if not ecpay.is_enabled() or doc.is_opening == "Yes" or (doc.docstatus == 2 and not doc.einvoice_status):
 		return
 	doc.db_set("einvoice_status", PENDING)
 	enqueue_upload(doc.name)
@@ -81,11 +88,9 @@ def upload(name):
 	try:
 		if doc.docstatus == 1:
 			number = make_allowance(doc) if doc.is_return else issue(doc)
-			doc.db_set({"einvoice_number": number, "einvoice_status": UPLOADED})
 		else:
-			voided = void_allowance(doc) if doc.is_return else void(doc)
-			# Nothing reached ECPay before the cancel: no upload is due.
-			doc.db_set("einvoice_status", UPLOADED if voided else None)
+			# None when nothing reached ECPay before the cancel: no upload is due.
+			number = void_allowance(doc) if doc.is_return else void(doc)
 	except Exception as e:
 		# Notify once when it starts failing; the scheduler keeps retrying (§2.3).
 		if doc.einvoice_status != FAILED:
@@ -102,6 +107,13 @@ def upload(name):
 				},
 			)
 		doc.db_set("einvoice_status", FAILED)
+		return
+	values = {"einvoice_number": number}
+	# A cancel during the upload queued no job (this one held the job id): leave it pending, and
+	# retry_uploads voids it.
+	if frappe.db.get_value("Sales Invoice", name, "docstatus", for_update=True) == doc.docstatus:
+		values["einvoice_status"] = UPLOADED if number else None
+	doc.db_set(values)
 
 
 def relate_number(doc):
@@ -171,20 +183,22 @@ def issue(doc):
 def void(doc):
 	found = ecpay.call("GetIssue", {"RelateNumber": relate_number(doc)}, ok=(1, INVOICE_NOT_FOUND))
 	if int(found["RtnCode"]) == INVOICE_NOT_FOUND:
-		return False
+		return None
 	ecpay.call(
 		"Invalid",
 		{"InvoiceNo": found["IIS_Number"], "InvoiceDate": found["IIS_Create_Date"][:10], "Reason": "發票作廢"},
 		ok=(1, INVOICE_ALREADY_VOID),
 	)
-	return True
+	return found["IIS_Number"]
 
 
-def original_invoice(doc):
+def original_invoice(doc, ok=(1,)):
 	"""ECPay's record of the invoice a Credit Note returns against."""
 	if not doc.return_against:
 		frappe.throw("折讓須指定原發票（Return Against）")
-	return ecpay.call("GetIssue", {"RelateNumber": relate_number(frappe.get_doc("Sales Invoice", doc.return_against))})
+	return ecpay.call(
+		"GetIssue", {"RelateNumber": relate_number(frappe.get_doc("Sales Invoice", doc.return_against))}, ok=ok
+	)
 
 
 def unrecorded_allowance(doc, invoice):
@@ -200,11 +214,12 @@ def unrecorded_allowance(doc, invoice):
 		{"SearchType": "1", "InvoiceNo": invoice["IIS_Number"], "Date": invoice["IIS_Create_Date"][:10]},
 		ok=(1, NO_ALLOWANCES),
 	)
+	total = amounts(doc)[0]
 	for allowance in listing.get("AllowanceInfo") or []:
 		if (
 			allowance["IA_Invalid_Status"] == "0"
 			and allowance["IA_Allow_No"] not in recorded
-			and allowance["IA_Total_Tax_Amount"] == amounts(doc)[0]
+			and allowance["IA_Total_Tax_Amount"] == total
 		):
 			return allowance["IA_Allow_No"]
 
@@ -239,13 +254,15 @@ def make_allowance(doc):
 
 
 def void_allowance(doc):
-	invoice = original_invoice(doc)
+	# An original that never reached ECPay has no allowance.
+	invoice = original_invoice(doc, ok=(1, INVOICE_NOT_FOUND))
+	if int(invoice["RtnCode"]) == INVOICE_NOT_FOUND:
+		return None
 	number = doc.einvoice_number or unrecorded_allowance(doc, invoice)
-	if not number:
-		return False
-	ecpay.call(
-		"AllowanceInvalid",
-		{"InvoiceNo": invoice["IIS_Number"], "AllowanceNo": number, "Reason": "折讓作廢"},
-		ok=(1, ALLOWANCE_ALREADY_VOID),
-	)
-	return True
+	if number:
+		ecpay.call(
+			"AllowanceInvalid",
+			{"InvoiceNo": invoice["IIS_Number"], "AllowanceNo": number, "Reason": "折讓作廢"},
+			ok=(1, ALLOWANCE_ALREADY_VOID),
+		)
+	return number
