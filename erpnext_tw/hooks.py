@@ -8,6 +8,7 @@ app_license = "MIT"
 required_apps = ["erpnext"]
 
 after_install = "erpnext_tw.install.after_install"
+before_tests = "erpnext_tw.tests.fixtures.before_tests"
 setup_wizard_complete = "erpnext_tw.install.after_setup_wizard"
 
 doc_events = {"User": {"validate": "erpnext_tw.install.set_module_profile"}}

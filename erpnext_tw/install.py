@@ -52,6 +52,8 @@ def after_install():
 	# writes the global default the form reads.
 	accounts_settings = frappe.get_single("Accounts Settings")
 	accounts_settings.add_taxes_from_item_tax_template = 0
+	# Blocks a second Purchase Invoice with the same (supplier, bill_no) in a fiscal year (TAIWAN_ERP_SPEC.md §3.5).
+	accounts_settings.check_supplier_invoice_uniqueness = 1
 	accounts_settings.save()
 
 	# Without it a clerk's desk lists 23 modules, Manufacturing, CRM and Frappe's Build among them.

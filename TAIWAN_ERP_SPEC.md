@@ -44,8 +44,9 @@
 | e | LINE 叫貨與電子發票的建置先後？ | **電子發票先上線。** 主檔遷移完成後，以雙月申報期首日為切換點，期間訂單由內勤手動建立。LINE 判讀以匯出對話離線重播，與上線準備並行；Webhook 於電子發票上線且重播通過後才對外啟用（§2.4）。加值中心簽約、財政部授權與字軌登錄於第一天啟動：同一字軌區間不得同時設定於兩套發票系統，切換為一次性。 |
 
 ### 0.4 開發環境前置
-- `compose.yaml` 目前只執行 `bench serve`，需加入 background worker、scheduler 與 socketio。`frappe.enqueue`、LINE Webhook 處理與電子發票上傳重試皆依賴這些服務。
+- `compose.yaml` 除 `bench serve` 外另啟動 background worker、scheduler 與 socketio：`frappe.enqueue`、LINE Webhook 處理與電子發票上傳重試皆依賴這些服務。
 - `docker/dev-entrypoint.sh` 每次啟動執行 `bench compile-po-to-mo --locale zh_TW`，編譯全部 app 的 zh_TW 翻譯檔（未變更者略過），再執行 `bench --site <site> clear-cache`：合併後的翻譯快取在 Redis，只重新編譯不會更新。`sites` volume 不含已編譯的 `.mo`：未編譯時 Frappe 與 ERPNext 介面全為英文；`.po` 編譯成 `.mo` 後才生效（§3.2）。
+- 測試：`bench --site <site> run-tests --app erpnext_tw`（站台須設 `allow_tests`）。尚未完成設定精靈的站台，由 `before_tests` hook 以上游「Taiwan - Chart of Accounts」執行設定精靈並執行 `setup_company`（`erpnext_tw/tests/fixtures.py`），其餘測試沿用此公司。
 - 新站台的 `enable_mcp` 預設為 1。MCP 以使用者完整權限開放 delete、update、submit／cancel 等方法，本產品不使用此介面，`after_install` 將 `enable_mcp` 設為 0。
 
 ---
@@ -250,7 +251,7 @@
 
 ### 3.5 營業稅申報
 - **申報由記帳士辦理**：種子客戶兼營應稅與免稅，申報 403，並依營業稅法第 19 條第 3 項採比例或直接扣抵。記帳士自財政部電子發票整合服務平台下載進銷項媒體申報檔（營業人功能選單 → 查詢與下載 → 媒體申報檔下載），補入紙本憑證、剔除不可扣抵進項後申報。本系統提供記帳士唯讀帳號與匯出（§4）。
-- **進項**：以 Purchase Invoice 登錄，重複由原生 `bill_no` 檢查阻擋（§0.2）。
+- **進項**：以 Purchase Invoice 登錄，重複由原生 `bill_no` 檢查阻擋（§0.2）；`check_supplier_invoice_uniqueness` 預設為 0，`after_install` 將其設為 1。
 - **申報期限**：每兩個月一期，於次期開始 15 日內（含第 15 日）申報，無銷售額亦須申報（營業稅法第 35 條）；遇假日順延；逾期依第 49 條加徵滯報金。申報後以 Accounting Period 鎖帳。
 - 客戶不經記帳士自行申報 401 時，加入進銷項 `.TXT` 匯出（§6）。
 

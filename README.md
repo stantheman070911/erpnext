@@ -24,7 +24,8 @@ docker-compose exec app bench --site dev.localhost migrate
 # Open an interactive Frappe console
 docker-compose exec app bench --site dev.localhost console
 
-# Run app tests
+# Run app tests (the first run on a fresh site completes the setup wizard with the Taiwan chart)
+docker-compose exec app bench --site dev.localhost set-config allow_tests true
 docker-compose exec app bench --site dev.localhost run-tests --app erpnext_tw
 ```
 
