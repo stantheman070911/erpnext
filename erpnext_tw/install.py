@@ -1,4 +1,5 @@
 import frappe
+from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 from frappe.translate import set_default_language
 
@@ -55,6 +56,34 @@ def after_install():
 	# Blocks a second Purchase Invoice with the same (supplier, bill_no) in a fiscal year (TAIWAN_ERP_SPEC.md §3.5).
 	accounts_settings.check_supplier_invoice_uniqueness = 1
 	accounts_settings.save()
+
+	# Set by the e-invoice platform once the invoice is issued (TAIWAN_ERP_SPEC.md §3.4). no_copy: a copy
+	# or an amendment gets its own number; allow_on_submit: the upload follows submission.
+	create_custom_fields(
+		{
+			"Sales Invoice": [
+				{
+					"fieldname": "einvoice_number",
+					"label": "發票號碼",
+					"fieldtype": "Data",
+					"insert_after": "tax_id",
+					"read_only": 1,
+					"no_copy": 1,
+					"allow_on_submit": 1,
+				},
+				{
+					"fieldname": "einvoice_status",
+					"label": "發票上傳狀態",
+					"fieldtype": "Select",
+					"options": "\n待上傳\n已上傳\n上傳失敗",
+					"insert_after": "einvoice_number",
+					"read_only": 1,
+					"no_copy": 1,
+					"allow_on_submit": 1,
+				},
+			]
+		}
+	)
 
 	# Without it a clerk's desk lists 23 modules, Manufacturing, CRM and Frappe's Build among them.
 	keep = {"Accounts", "Buying", "Selling", "Stock", "Setup", "ERPNext TW"}

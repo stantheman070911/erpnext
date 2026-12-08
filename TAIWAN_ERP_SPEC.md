@@ -185,7 +185,7 @@
   - 預設範本只在表單中自動帶入；伺服器程式建立的單據（如 LINE 叫貨的 Sales Order 草稿，§1）須自行帶入預設範本。
 - **課稅別分開開立**：應稅、零稅率、免稅分別開立發票（統一發票使用辦法第 8 條第 2 項）。
   - 種子客戶銷售生鮮食材。未經加工之生鮮農、林、漁、牧產物（蔬果、肉品、魚介）及稻米、麵粉免徵營業稅（營業稅法第 8 條第 1 項第 19–21 款）；加工品為應稅。
-  - 品項課稅別由 Item Tax Template 決定。每張 Sales Invoice 只含一種課稅別；出貨單同時含應稅與免稅品項時，依課稅別拆成兩張發票。
+  - 品項課稅別由 Item Tax Template 決定。每張 Sales Invoice 只含一種課稅別：Sales Invoice 的 `validate` hook 拒絕各行 Item Tax Template 不一致者（未設定視為應稅）；出貨單同時含應稅與免稅品項時，依課稅別拆成兩張發票。
   - 種子客戶兼營應稅與免稅，申報 403（§3.5）。
 - **新台幣與進位**：
   - 啟用 Currency TWD（站台預設停用）。
@@ -204,8 +204,8 @@
 - 每張出貨單於出貨當日開立發票。
 
 **資料模型（延伸 ERPNext 原生單據）**
-- **Sales Invoice**：以 Custom Field 加入發票號碼與上傳狀態（待上傳／已上傳／上傳失敗），皆設 `no_copy` 與 `allow_on_submit`。課稅別由 Item Tax Template 決定（§3.3）。
-- **統編驗證**：於 Customer 的 `tax_id` 驗證 8 碼格式與檢查碼（Sales Invoice 的 `tax_id` 唯讀，由客戶帶入）。檢查碼規則（適用 2023 年 4 月起配發的新統編）：
+- **Sales Invoice**：`after_install` 以 Custom Field 加入發票號碼 `einvoice_number` 與上傳狀態 `einvoice_status`（待上傳／已上傳／上傳失敗），皆設 `no_copy` 與 `allow_on_submit`。`no_copy` 只在複製時排除；表單的 Amend 仍會帶入 `no_copy` 欄位，因此 `before_insert` hook 清空兩欄，作廢重開的新單不沿用原發票號碼。課稅別由 Item Tax Template 決定（§3.3）。
+- **統編驗證**：Customer 的 `validate` hook 驗證 `tax_id` 的 8 碼格式與檢查碼，空白表示買受人無統編（Sales Invoice 的 `tax_id` 唯讀，由客戶帶入）。檢查碼規則（適用 2023 年 4 月起配發的新統編）：
   - 8 碼依序乘以權數 1、2、1、2、1、2、4、1，各乘積的十位與個位相加後加總；總和可被 5 整除即有效。
   - 第 7 碼為 7 時，乘積 28 的位數和為 10，分別以 1 與 0 計入兩組總和，任一組可被 5 整除即有效。
   - 此規則涵蓋舊規則（可被 10 整除），合法統編皆可通過；誤植者於上傳時由平台退回。
