@@ -17,5 +17,9 @@ doc_events = {
 	"Sales Invoice": {
 		"before_insert": "erpnext_tw.einvoice.clear_einvoice_fields",
 		"validate": "erpnext_tw.einvoice.validate_single_tax_category",
+		"on_submit": "erpnext_tw.einvoice.queue_upload",
+		"on_cancel": "erpnext_tw.einvoice.queue_upload",
 	},
 }
+
+scheduler_events = {"cron": {"*/10 * * * *": ["erpnext_tw.einvoice.retry_uploads"]}}

@@ -46,7 +46,7 @@
 ### 0.4 開發環境前置
 - `compose.yaml` 除 `bench serve` 外另啟動 background worker、scheduler 與 socketio：`frappe.enqueue`、LINE Webhook 處理與電子發票上傳重試皆依賴這些服務。
 - `docker/dev-entrypoint.sh` 每次啟動執行 `bench compile-po-to-mo --locale zh_TW`，編譯全部 app 的 zh_TW 翻譯檔（未變更者略過），再執行 `bench --site <site> clear-cache`：合併後的翻譯快取在 Redis，只重新編譯不會更新。`sites` volume 不含已編譯的 `.mo`：未編譯時 Frappe 與 ERPNext 介面全為英文；`.po` 編譯成 `.mo` 後才生效（§3.2）。
-- 測試：`bench --site <site> run-tests --app erpnext_tw`（站台須設 `allow_tests`）。尚未完成設定精靈的站台，由 `before_tests` hook 以上游「Taiwan - Chart of Accounts」執行設定精靈並執行 `setup_company`（`erpnext_tw/tests/fixtures.py`），其餘測試沿用此公司。
+- 測試：`bench --site <site> run-tests --app erpnext_tw`（站台須設 `allow_tests`）。尚未完成設定精靈的站台，由 `before_tests` hook 以上游「Taiwan - Chart of Accounts」執行設定精靈並執行 `setup_company`（`erpnext_tw/tests/fixtures.py`），其餘測試沿用此公司。站台設為綠界測試環境時，另執行 `erpnext_tw/tests/test_ecpay.py` 的測試環境案例（開立、作廢、折讓、回應遺失後重送）。
 - 新站台的 `enable_mcp` 預設為 1。MCP 以使用者完整權限開放 delete、update、submit／cancel 等方法，本產品不使用此介面，`after_install` 將 `enable_mcp` 設為 0。
 
 ---
@@ -221,17 +221,19 @@
 | 銷貨退回、掉換貨物、折讓，該期已申報 | 開立銷貨退回或折讓證明單（第 20 條） | 只允許折讓 |
 
 **加值中心整合（綠界 ECPay，§0.3 b）**
-- 本系統只呼叫加值中心 API 的四項功能：開立、作廢、折讓、狀態查詢。訊息格式、平台上傳與買受人通知由綠界負責。
+- 本系統呼叫綠界 B2C 電子發票 API（`/B2CInvoice/`，`erpnext_tw/ecpay.py`）：開立（Issue）、作廢（Invalid）、折讓（Allowance）、作廢折讓（AllowanceInvalid），以及查詢（GetIssue、GetAllowanceList）。訊息格式、平台上傳與買受人通知由綠界負責。
+- 設定：`site_config.json` 的 `ecpay_url`、`ecpay_merchant_id`、`ecpay_hash_key`、`ecpay_hash_iv`；未設 `ecpay_merchant_id` 時不上傳。測試環境 `https://einvoice-stage.ecpay.com.tw` 使用綠界公開的測試商店 2000132，開立後直接標為已上傳，不實際上傳財政部。
 - B2B 存證發票以開立 API 帶買受人統編（`CustomerIdentifier`）開立；課稅別 `TaxType` 為 `1`（應稅）或 `3`（免稅），每張一種。混合課稅別（`TaxType = 9`）須經核准，本系統不使用。
-- 以統編開立且無載具時 `Print = 1`；證明聯的交付方式（列印或電子郵件）依綠界書面確認。
+- 以統編開立且無載具時 `Print = 1`，須帶買受人地址；證明聯的交付方式（列印或電子郵件）依綠界書面確認。買受人電子郵件或手機須至少一項（取自發票的聯絡人）。
+- 金額：`vat = 0`（單價未稅）；`SalesAmount` 為含稅整數 `rounded_total`；`TaxAmount` 帶入帳上整數稅額（綠界接受與其計算相差 1 元內）；各行含稅 `ItemAmount` 依未稅金額比例分攤總額。折讓的 `ItemPrice` 為含稅單價。
 - **字軌由客戶取得，綠界不代為取得**：
   - 客戶向國稅局取得字軌配號後，每期將區間登錄至綠界（每組 50 號）並設定啟用，才能開立。
   - 同一區間不得同時設定於其他發票系統（含 POS 與其他加值中心），以免重號；系統切換為一次性。
   - 空白字軌由綠界上傳，須客戶於財政部電子發票整合服務平台授權綠界，並逐區間設定。
 - B2B 存證的註銷重開須於發票所屬期別次月 13 日前完成；逾期處理依綠界書面確認。
-- 提交 Sales Invoice 時開立；取消時作廢；提交 Credit Note 時開立折讓證明單。
-- 冪等：送出未獲回應時，先以狀態查詢確認再重送；失敗由排程重試，不得產生重複號碼。
-- 上傳失敗即通知負責人（§2.3）。
+- 提交 Sales Invoice 時開立；取消時作廢；提交 Credit Note（須有 `return_against`）時開立折讓證明單，取消時作廢該折讓；Credit Note 的 `einvoice_number` 存折讓單號。`on_submit`／`on_cancel` hook 將 `einvoice_status` 設為待上傳並交由背景工作執行；排程每 10 分鐘重送待上傳與上傳失敗者。取消時綠界查無該發票（從未開立）則清空狀態。
+- 冪等：開立的 `RelateNumber` 為單據名稱加建立時間（站台重建或共用測試環境時不重複）；每次開立前先以 GetIssue 查詢，已開立者直接記錄其號碼。折讓 API 無唯一鍵：開立前以 GetAllowanceList 查詢原發票的折讓，有金額相同、未作廢且未被任何 Credit Note 記錄者即採用。作廢與作廢折讓重送時，綠界回覆已作廢過（5070453、2000063）視為完成。
+- 上傳失敗即通知負責人（§2.3）：LINE 推播建置前，於開始失敗時寫入 Error Log，並以站內通知（Notification Log）通知單據建立者；之後的重試不重複通知。
 
 **法定時限與罰則（2025-01-01 起）**
 
